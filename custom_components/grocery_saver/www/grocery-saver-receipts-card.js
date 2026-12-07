@@ -174,7 +174,7 @@
       this.toast(`Added ${n} item${n === 1 ? "" : "s"} to your shopping list`);
     }
 
-    async remove() {
+    async deleteReceipt() {
       if (!this.s.confirmDelete) { this.set({ confirmDelete: true }); return; }
       await this.ws("delete", { receipt_id: this.s.receipt.id });
       this.set({ view: "list", receipt: null, confirmDelete: false, photo: null });
@@ -285,7 +285,7 @@
       on("[data-cancel]", () => this.set({ editing: false }));
       on("[data-save]", () => this.saveEdit());
       on("[data-add]", () => this.addPicked());
-      on("[data-delete]", () => this.remove());
+      on("[data-delete]", () => this.deleteReceipt());
       on("[data-photo]", () => { if (!this.s.photo) this.open(this.s.receipt.id, true).then(() => this.set({ showPhoto: true })); else this.set({ showPhoto: !this.s.showPhoto }); });
       this.shadowRoot.querySelectorAll("[data-pick]").forEach((el) =>
         el.addEventListener("change", () => { this.s.picked[el.dataset.pick] = el.checked; }));
