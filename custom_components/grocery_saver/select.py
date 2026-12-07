@@ -18,7 +18,7 @@ NONE = "Choose an item…"
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_entities: AddEntitiesCallback) -> None:
-    async_add_entities([FixItem(entry.runtime_data, entry)])
+    async_add_entities([FixItem(entry.runtime_data, entry), ListOrder(entry.runtime_data, entry)])
 
 
 class FixItem(CoordinatorEntity[GrocerySaverCoordinator], SelectEntity):
@@ -58,3 +58,36 @@ class FixItem(CoordinatorEntity[GrocerySaverCoordinator], SelectEntity):
             "loading": c.fix_loading,
             "candidates": [{**x, "store": STORE_NAMES.get(x["store"], x["store"])} for x in c.fix_candidates],
         }
+
+
+ORDERS = {"aisle": "By aisle", "store": "By cheapest store"}
+
+
+class ListOrder(CoordinatorEntity[GrocerySaverCoordinator], SelectEntity):
+    """Sort the shopping list by aisle, or by the store where each item is cheapest."""
+
+    _attr_has_entity_name = True
+    _attr_name = "Shopping list order"
+    _attr_icon = "mdi:sort"
+    _attr_options = list(ORDERS.values())
+
+    def __init__(self, coordinator: GrocerySaverCoordinator, entry: ConfigEntry) -> None:
+        super().__init__(coordinator)
+        self._attr_unique_id = f"{entry.entry_id}_list_order"
+        self._attr_device_info = device_info(entry.entry_id)
+
+    async def async_added_to_hass(self) -> None:
+        await super().async_added_to_hass()
+        self.async_on_remove(self.coordinator.add_list_listener(self.async_write_ha_state))
+
+    @property
+    def available(self) -> bool:
+        return True
+
+    @property
+    def current_option(self) -> str:
+        return ORDERS.get(self.coordinator.list_order, ORDERS["aisle"])
+
+    async def async_select_option(self, option: str) -> None:
+        key = next((k for k, v in ORDERS.items() if v == option), "aisle")
+        await self.coordinator.async_set_order(key)

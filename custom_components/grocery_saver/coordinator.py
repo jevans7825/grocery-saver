@@ -31,6 +31,8 @@ from .compare import (
     rank_search,
     record_price,
 )
+from . import shopping
+from .compare import STORE_NAMES
 from .const import (
     CONF_CACHE_HOURS,
     CONF_NOTIFY,
@@ -102,6 +104,18 @@ class GrocerySaverCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self.search_state: str = "idle"  # idle | searching | done
         self.search_errors: list[str] = []
         self.search_verdicts: dict[str, dict[str, Any]] = {}
+        # Shopping list view (aisles, quantities, buy again)
+        self.meta: dict[str, dict[str, Any]] = {}  # query lower -> {"aisle", "note"}
+        self.bought: dict[str, Any] = {}  # query lower -> {"name", "count", "last"}
+        self._done_seen: set[str] = set()
+        self._done_seeded = False
+        self.list_order = "aisle"  # aisle | store
+        self.list_rows: list[dict[str, Any]] = []
+        self.list_done = 0
+        self.last_ticked: dict[str, str] | None = None
+        self.edit_uid: str | None = None
+        self._list_listeners: list[Any] = []
+        self._list_lock = asyncio.Lock()
 
     async def async_search(self, query: str) -> list[Product]:
         """Search every store for a product and keep the merged results."""
@@ -153,17 +167,12 @@ class GrocerySaverCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self, item: str, qty: int = 1, store: str | None = None, product_id: str | None = None
     ) -> str:
         """Add an item to the shopping list, optionally locked to one store's product."""
-        summary = item.strip()
-        if qty > 1:
-            summary = f"{qty} x {summary}"
+        summary = shopping.with_qty(item.strip(), qty)
         # Remember the exact product. Kept here, not in the item's description,
         # because HA's built-in shopping list has no descriptions.
-        self._pin(summary, store, product_id)
-        self._save()
-        await self.hass.services.async_call(
-            "todo", "add_item", {"entity_id": self.todo_entity, "item": summary}, blocking=True
-        )
-        return summary
+        self._pin(parse_item(summary).query, store, product_id)
+        res = await self.async_add_items([summary])
+        return (res["added"] or res["merged"] or [summary])[0]
 
     async def async_add_search_result(self, index: int, qty: int = 1, target: str = "list") -> str:
         """Add search result number `index` (0-based) to the shopping list or watch list."""
@@ -321,7 +330,9 @@ class GrocerySaverCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     def _save(self) -> None:
         self._store.async_delay_save(lambda: {**self._cache, "_pins": self._pins, "_history": self._history,
                      "_watch": self.watch, "_watch_result": self.watch_result,
-                     "_notified": self._notified}, 30)
+                     "_notified": self._notified,
+                     "_meta": self.meta, "_bought": self.bought, "_done_seen": sorted(self._done_seen),
+                     "_done_seeded": self._done_seeded, "_list_order": self.list_order}, 30)
 
     async def async_load(self) -> None:
         saved = await self._store.async_load() or {}
@@ -332,11 +343,17 @@ class GrocerySaverCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self.watch = saved.get("_watch", [])
         self.watch_result = saved.get("_watch_result", {})
         self._notified = saved.get("_notified", [])
+        self.meta = saved.get("_meta", {})
+        self.bought = saved.get("_bought", {})
+        self._done_seen = set(saved.get("_done_seen", []))
+        self._done_seeded = saved.get("_done_seeded", False)
+        self.list_order = saved.get("_list_order", "aisle")
 
     @callback
     def async_start_listening(self) -> None:
         @callback
         def _list_changed(event: Event) -> None:
+            self.hass.async_create_task(self.async_update_list_view())
             self.hass.async_create_task(self.async_request_refresh())
 
         self._unsub = async_track_state_change_event(self.hass, [self.todo_entity], _list_changed)
@@ -369,11 +386,12 @@ class GrocerySaverCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 continue
             seen.add(summary.lower())
             item = parse_item(summary, it.get("description"), it.get("uid"))
-            for store, pid in self._pins.get(summary.lower(), {}).items():
-                item.pins.setdefault(store, pid)
+            for key in (summary.lower(), item.query.lower()):
+                for store, pid in self._pins.get(key, {}).items():
+                    item.pins.setdefault(store, pid)
             items.append(item)
         # Forget pins for items no longer on the list
-        keep = seen | {w["summary"].lower() for w in self.watch}
+        keep = seen | {parse_item(s).query.lower() for s in seen} | {w["summary"].lower() for w in self.watch}
         self._pins = {k: v for k, v in self._pins.items() if k in keep}
         return items
 
@@ -501,4 +519,182 @@ class GrocerySaverCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 "paused_until": dt_util.utc_from_timestamp(v["paused_until"]).isoformat() if v["paused_until"] > time.time() else None}
             for s, v in self.store_status.items()
         }
+        self.hass.async_create_task(self.async_update_list_view(basket))
         return basket
+
+    # ---------------- shopping list ----------------
+
+    def add_list_listener(self, cb) -> Any:
+        self._list_listeners.append(cb)
+        return lambda: self._list_listeners.remove(cb)
+
+    def _list_changed_cb(self) -> None:
+        for cb in list(self._list_listeners):
+            cb()
+
+    async def _todo_items(self) -> list[dict[str, Any]]:
+        if self.hass.states.get(self.todo_entity) is None:
+            return []
+        resp = await self.hass.services.async_call(
+            "todo", "get_items", {"entity_id": self.todo_entity}, blocking=True, return_response=True
+        )
+        return (resp or {}).get(self.todo_entity, {}).get("items", [])
+
+    async def _open_items(self) -> list[dict[str, Any]]:
+        return [i for i in await self._todo_items() if i.get("status") == "needs_action" and (i.get("summary") or "").strip()]
+
+    async def async_update_list_view(self, basket: dict[str, Any] | None = None) -> None:
+        """Re-read the list (cheap, no pricing) and rebuild the grouped view."""
+        async with self._list_lock:
+            raw = await self._todo_items()
+            today = dt_util.now().date().isoformat()
+            open_items, done_uids, seen = [], set(), set()
+            for it in raw:
+                summary = (it.get("summary") or "").strip()
+                if not summary:
+                    continue
+                if it.get("status") == "completed":
+                    uid = it.get("uid") or summary
+                    done_uids.add(uid)
+                    if uid not in self._done_seen:
+                        # First run: learn from what's already ticked off.
+                        shopping.record_bought(self.bought, summary, today)
+                        if self._done_seeded:
+                            self.last_ticked = {"uid": uid, "summary": summary}
+                elif summary.lower() not in seen:
+                    seen.add(summary.lower())
+                    open_items.append({"uid": it.get("uid"), "summary": summary})
+            self._done_seen = done_uids
+            self._done_seeded = True
+            if self.last_ticked and self.last_ticked["uid"] not in done_uids:
+                self.last_ticked = None
+            self.list_done = len(done_uids)
+            basket = basket if basket is not None else (self.data or {})
+            self.list_rows = shopping.build_view(open_items, self.meta, basket.get("rows"), self.list_order, STORE_NAMES)
+            if self.edit_uid and all(r["uid"] != self.edit_uid for r in self.list_rows):
+                self.edit_uid = None
+            # Keep aisle/notes for things on the list or bought before; drop the rest.
+            keep = {r["name"].lower() for r in self.list_rows} | set(self.bought)
+            self.meta = {k: v for k, v in self.meta.items() if k in keep}
+            for k, v in self.meta.items():
+                if k not in {r["name"].lower() for r in self.list_rows}:
+                    v.pop("note", None)
+            self._save()
+        self._list_changed_cb()
+
+    def suggestions(self) -> list[dict[str, Any]]:
+        return shopping.suggestions(self.bought, {r["name"].lower() for r in self.list_rows})
+
+    def _move_keys(self, old: str, new: str) -> None:
+        if old.lower() != new.lower() and old.lower() in self._pins:
+            self._pins[new.lower()] = {**self._pins.pop(old.lower()), **self._pins.get(new.lower(), {})}
+
+    async def async_add_items(self, items: list[str], source: str | None = None) -> dict[str, list[str]]:
+        """Add several items, merging any already on the list by adding to the quantity."""
+        current = await self._open_items()
+        added, merged = [], []
+        for line in items:
+            line = shopping.clean_name(line)
+            if not line:
+                continue
+            plan = shopping.plan_add(current, line)
+            query = parse_item(plan["summary"]).query.lower()
+            m = self.meta.setdefault(query, {})
+            m.setdefault("aisle", shopping.categorise(plan["summary"]))
+            if source:
+                srcs = [x for x in (m.get("note") or "").removeprefix("for ").split(", ") if x]
+                if source not in srcs:
+                    srcs.append(source)
+                m["note"] = "for " + ", ".join(srcs)
+            if plan["action"] == "update":
+                self._move_keys(plan["old"], plan["summary"])
+                await self.hass.services.async_call(
+                    "todo", "update_item",
+                    {"entity_id": self.todo_entity, "item": plan["uid"], "rename": plan["summary"]}, blocking=True)
+                for it in current:
+                    if it["uid"] == plan["uid"]:
+                        it["summary"] = plan["summary"]
+                merged.append(plan["summary"])
+            else:
+                await self.hass.services.async_call(
+                    "todo", "add_item", {"entity_id": self.todo_entity, "item": plan["summary"]}, blocking=True)
+                current.append({"uid": f"new-{len(current)}", "summary": plan["summary"]})
+                added.append(plan["summary"])
+        self._save()
+        return {"added": added, "merged": merged}
+
+    def _row(self, uid: str) -> dict[str, Any]:
+        for r in self.list_rows:
+            if r["uid"] == uid or r["summary"].lower() == str(uid).lower() or r["name"].lower() == str(uid).lower():
+                return r
+        raise ValueError(f"{uid} isn't on the shopping list")
+
+    async def async_set_qty(self, uid: str, qty: int | None = None, change: int | None = None) -> None:
+        r = self._row(uid)
+        new_qty = qty if qty is not None else r["qty"] + (change or 0)
+        if new_qty <= 0:
+            await self.hass.services.async_call(
+                "todo", "remove_item", {"entity_id": self.todo_entity, "item": r["uid"]}, blocking=True)
+            return
+        summary = shopping.with_qty(r["name"], new_qty)
+        self._move_keys(r["summary"], summary)
+        self._save()
+        await self.hass.services.async_call(
+            "todo", "update_item", {"entity_id": self.todo_entity, "item": r["uid"], "rename": summary}, blocking=True)
+
+    async def async_tick(self, uid: str) -> None:
+        r = self._row(uid)
+        await self.hass.services.async_call(
+            "todo", "update_item", {"entity_id": self.todo_entity, "item": r["uid"], "status": "completed"}, blocking=True)
+
+    async def async_undo_tick(self) -> None:
+        last = self.last_ticked
+        if not last:
+            raise ValueError("Nothing to undo")
+        b = self.bought.get(parse_item(last["summary"]).query.lower())
+        if b and b["count"] > 0:
+            b["count"] -= 1
+        self.last_ticked = None
+        await self.hass.services.async_call(
+            "todo", "update_item", {"entity_id": self.todo_entity, "item": last["uid"], "status": "needs_action"},
+            blocking=True)
+
+    async def async_set_aisle(self, uid: str, aisle: str) -> None:
+        key = shopping.aisle_key(aisle)
+        if not key:
+            raise ValueError(f"Unknown aisle {aisle}. Use one of: {', '.join(shopping.AISLE_LABELS.values())}")
+        r = self._row(uid)
+        self.meta.setdefault(r["name"].lower(), {})["aisle"] = key
+        await self.async_update_list_view()
+
+    async def async_set_note(self, uid: str, note: str) -> None:
+        r = self._row(uid)
+        self.meta.setdefault(r["name"].lower(), {})["note"] = note.strip()
+        await self.async_update_list_view()
+
+    async def async_edit(self, uid: str | None) -> None:
+        self.edit_uid = self._row(uid)["uid"] if uid else None
+        self._list_changed_cb()
+
+    def editing(self) -> dict[str, Any] | None:
+        for r in self.list_rows:
+            if r["uid"] == self.edit_uid:
+                return r
+        return None
+
+    async def async_clear_done(self) -> None:
+        if self.list_done:
+            await self.hass.services.async_call(
+                "todo", "remove_completed_items", {"entity_id": self.todo_entity}, blocking=True)
+
+    async def async_add_suggestion(self, index: int, qty: int = 1) -> str:
+        sugg = self.suggestions()
+        if not 0 <= index < len(sugg):
+            raise ValueError(f"No suggestion {index + 1}")
+        line = shopping.with_qty(sugg[index]["name"], qty)
+        await self.async_add_items([line])
+        return line
+
+    async def async_set_order(self, order: str) -> None:
+        self.list_order = "store" if order == "store" else "aisle"
+        await self.async_update_list_view()

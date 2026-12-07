@@ -120,6 +120,109 @@
     "auto_match": {
       "name": "Back to automatic",
       "description": "Remove the locked products for the item chosen in 'Fix a match'."
+    },
+    "add_items": {
+      "name": "Add items",
+      "description": "Add several items to the shopping list. Items already on the list get their quantity increased instead of a duplicate.",
+      "fields": {
+        "items": {
+          "name": "Items",
+          "description": "A list of items, or one line separated by commas, e.g. \"milk, 2 bread, eggs\"."
+        },
+        "source": {
+          "name": "For",
+          "description": "Shown on each item, e.g. the recipe name."
+        }
+      }
+    },
+    "set_quantity": {
+      "name": "Set quantity",
+      "description": "Change how many of an item to buy. 0 removes it.",
+      "fields": {
+        "item": {
+          "name": "Item",
+          "description": "Item name or id."
+        },
+        "qty": {
+          "name": "Quantity",
+          "description": "New quantity."
+        },
+        "change": {
+          "name": "Change by",
+          "description": "Add or subtract, e.g. 1 or -1."
+        }
+      }
+    },
+    "tick_item": {
+      "name": "Tick off item",
+      "description": "Mark an item as bought.",
+      "fields": {
+        "item": {
+          "name": "Item",
+          "description": "Item name or id."
+        }
+      }
+    },
+    "undo_tick": {
+      "name": "Undo tick",
+      "description": "Put the last ticked item back on the list."
+    },
+    "set_aisle": {
+      "name": "Move to aisle",
+      "description": "Choose which aisle an item is grouped under. Remembered next time you buy it.",
+      "fields": {
+        "item": {
+          "name": "Item",
+          "description": "Item name or id."
+        },
+        "aisle": {
+          "name": "Aisle",
+          "description": "Aisle key or name."
+        }
+      }
+    },
+    "set_note": {
+      "name": "Set note",
+      "description": "Set the note shown under an item.",
+      "fields": {
+        "item": {
+          "name": "Item",
+          "description": "Item name or id."
+        },
+        "note": {
+          "name": "Note",
+          "description": "Text to show."
+        }
+      }
+    },
+    "edit_item": {
+      "name": "Edit item",
+      "description": "Open (or close, with no item) the edit panel on the dashboard.",
+      "fields": {
+        "item": {
+          "name": "Item",
+          "description": "Item name or id."
+        }
+      }
+    },
+    "clear_ticked": {
+      "name": "Clear ticked",
+      "description": "Remove ticked-off items from the list."
+    },
+    "add_suggestion": {
+      "name": "Add buy-again item",
+      "description": "Add one of the buy-again suggestions to the list.",
+      "fields": {
+        "index": {
+          "name": "Number",
+          "description": "Suggestion number, from 1."
+        },
+        "qty": {
+          "name": "Quantity",
+          "description": "How many."
+        }
+      }
     }
-  }
+  },
+  "entity": {}
 }

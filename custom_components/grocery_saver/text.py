@@ -14,7 +14,7 @@ from .coordinator import GrocerySaverCoordinator
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_entities: AddEntitiesCallback) -> None:
-    async_add_entities([ProductSearch(entry.runtime_data, entry)])
+    async_add_entities([ProductSearch(entry.runtime_data, entry), QuickAdd(entry.runtime_data, entry)])
 
 
 class ProductSearch(CoordinatorEntity[GrocerySaverCoordinator], TextEntity):
@@ -43,4 +43,38 @@ class ProductSearch(CoordinatorEntity[GrocerySaverCoordinator], TextEntity):
         # Run in the background so the box doesn't wait on slow stores.
         self.hass.async_create_task(self.coordinator.async_search(value))
         self.coordinator.search_query = value.strip()
+        self.async_write_ha_state()
+
+
+class QuickAdd(CoordinatorEntity[GrocerySaverCoordinator], TextEntity):
+    """Type "milk, 2 bread, eggs" to add several items at once."""
+
+    _attr_has_entity_name = True
+    _attr_name = "Add to list"
+    _attr_icon = "mdi:playlist-plus"
+    _attr_mode = TextMode.TEXT
+    _attr_native_max = 255
+
+    def __init__(self, coordinator: GrocerySaverCoordinator, entry: ConfigEntry) -> None:
+        super().__init__(coordinator)
+        self._attr_unique_id = f"{entry.entry_id}_quick_add"
+        self._attr_device_info = device_info(entry.entry_id)
+        self._value = ""
+
+    @property
+    def available(self) -> bool:
+        return True
+
+    @property
+    def native_value(self) -> str:
+        return self._value
+
+    async def async_set_value(self, value: str) -> None:
+        from .shopping import split_items
+
+        items = split_items(value)
+        if items:
+            await self.coordinator.async_add_items(items)
+        # Clear the box so it's ready for the next thing.
+        self._value = ""
         self.async_write_ha_state()

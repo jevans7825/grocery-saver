@@ -101,6 +101,52 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
     hass.services.async_register(DOMAIN, "use_candidate", _fix_pin,
                                  schema=vol.Schema({vol.Required("index"): vol.All(vol.Coerce(int), vol.Range(min=1))}))
     hass.services.async_register(DOMAIN, "auto_match", _fix_clear)
+
+    # ---- Shopping list ----
+    def _wrap(fn):
+        async def _handler(call: ServiceCall):
+            try:
+                return await fn(_coordinators()[0], call.data)
+            except ValueError as err:
+                raise ServiceValidationError(str(err)) from err
+        return _handler
+
+    def _items(value):
+        if isinstance(value, str):
+            from .shopping import split_items
+            return split_items(value)
+        return [str(v) for v in cv.ensure_list(value)]
+
+    async def _add_items(c, d):
+        return await c.async_add_items(_items(d["items"]), d.get("source"))
+
+    async def _set_qty(c, d):
+        if "qty" not in d and "change" not in d:
+            raise ValueError("Give qty or change")
+        await c.async_set_qty(d["item"], d.get("qty"), d.get("change"))
+
+    async def _add_suggestion(c, d):
+        return {"added": await c.async_add_suggestion(d["index"] - 1, d["qty"])}
+
+    ITEM = vol.Required("item")
+    for name, fn, schema, resp in [
+        ("add_items", _add_items, {vol.Required("items"): vol.Any(cv.string, [cv.string]),
+                                   vol.Optional("source"): cv.string}, True),
+        ("set_quantity", _set_qty, {ITEM: cv.string, vol.Optional("qty"): vol.All(vol.Coerce(int), vol.Range(min=0, max=99)),
+                                    vol.Optional("change"): vol.All(vol.Coerce(int), vol.Range(min=-99, max=99))}, False),
+        ("tick_item", lambda c, d: c.async_tick(d["item"]), {ITEM: cv.string}, False),
+        ("undo_tick", lambda c, d: c.async_undo_tick(), {}, False),
+        ("set_aisle", lambda c, d: c.async_set_aisle(d["item"], d["aisle"]), {ITEM: cv.string, vol.Required("aisle"): cv.string}, False),
+        ("set_note", lambda c, d: c.async_set_note(d["item"], d.get("note", "")), {ITEM: cv.string, vol.Optional("note", default=""): cv.string}, False),
+        ("edit_item", lambda c, d: c.async_edit(d.get("item") or None), {vol.Optional("item"): vol.Any(None, cv.string)}, False),
+        ("clear_ticked", lambda c, d: c.async_clear_done(), {}, False),
+        ("add_suggestion", _add_suggestion, {vol.Required("index"): vol.All(vol.Coerce(int), vol.Range(min=1)),
+                                             vol.Optional("qty", default=1): vol.All(vol.Coerce(int), vol.Range(min=1, max=99))}, True),
+    ]:
+        hass.services.async_register(
+            DOMAIN, name, _wrap(fn), schema=vol.Schema(schema),
+            supports_response=SupportsResponse.OPTIONAL if resp else SupportsResponse.NONE,
+        )
     return True
 
 
@@ -114,6 +160,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     # Pricing a long list for the first time takes minutes (stores are paced),
     # so don't hold up Home Assistant's startup for it.
+    entry.async_create_background_task(hass, coordinator.async_update_list_view(), f"{DOMAIN} list view")
     entry.async_create_background_task(hass, coordinator.async_refresh(), f"{DOMAIN} first refresh")
 
     # Watch list is priced every night at 3:17, gently, while nobody is shopping.

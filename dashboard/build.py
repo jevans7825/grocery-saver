@@ -243,6 +243,184 @@ def pill(icon, name, action, data=None):
     }
 
 
+L = "sensor.grocery_saver_shopping_list"
+E = "sensor.grocery_saver_editing_item"
+
+
+def mini_button(icon, action, data, label=None):
+    """Small round button embedded inside a list row."""
+    return {"card": {
+        "type": "custom:button-card", "icon": icon, "show_name": False,
+        "tap_action": {"action": "perform-action", "perform_action": action, "data": data, "haptic": "light"},
+        "styles": {"card": [{"width": "34px"}, {"height": "34px"}, {"padding": "0"}, {"border-radius": "50%"},
+                            {"border": "1px solid var(--divider-color)"}, {"box-shadow": "none"},
+                            {"background": "var(--card-background-color)"}],
+                   "icon": [{"width": "18px"}, {"color": "var(--primary-text-color)"}]},
+    }}
+
+
+def list_row(n):
+    r = f"(states['{L}'].attributes.rows || [])[{n - 1}] || {{}}"
+    uid = f"[[[ const r = {r}; return r.uid; ]]]"
+    return {
+        "type": "custom:button-card",
+        "entity": L,
+        "show_icon": False, "show_name": False, "show_state": False,
+        "visibility": [{"condition": "numeric_state", "entity": L, "above": n - 0.5}],
+        "tap_action": {"action": "perform-action", "perform_action": "grocery_saver.tick_item", "data": {"item": uid}, "haptic": "success"},
+        "hold_action": {"action": "perform-action", "perform_action": "grocery_saver.edit_item", "data": {"item": uid}, "haptic": "medium"},
+        "custom_fields": {
+            "hdr": f"""[[[ const r = {r}; if (!r.header) return '';
+              const c = ({COLOURS_JS})[r.group];
+              const icon = c ? 'mdi:store' : (r.icon || 'mdi:cart-outline');
+              return '<ha-icon icon="' + icon + '" style="--mdc-icon-size:16px;color:' + (c || 'var(--primary-color)') + '"></ha-icon> ' + r.group; ]]]""",
+            "check": '<ha-icon icon="mdi:checkbox-blank-circle-outline"></ha-icon>',
+            "name": f"[[[ const r = {r}; return r.name || ''; ]]]",
+            "sub": f"""[[[ const r = {r}; const bits = [];
+              if (r.note) bits.push(r.note);
+              if (r.price != null) {{
+                const c = ({COLOURS_JS})[r.store] || 'inherit';
+                let t = '<span style="color:' + c + ';font-weight:600">' + r.store + '</span> $' + Number(r.price).toFixed(2);
+                if (r.verdict === 'great') t += ' <ha-icon icon="mdi:fire" style="--mdc-icon-size:13px;color:#e8590c"></ha-icon>';
+                else if (r.special) t += ' <ha-icon icon="mdi:tag" style="--mdc-icon-size:13px;color:#2f9e44"></ha-icon>';
+                bits.push(t);
+              }} else if (r.name) bits.push('checking prices…');
+              return bits.join(' · '); ]]]""",
+            "minus": mini_button("[[[ const r = " + r + "; return r.qty > 1 ? 'mdi:minus' : 'mdi:trash-can-outline'; ]]]",
+                                 "grocery_saver.set_quantity", {"item": uid, "change": -1}),
+            "qty": f"[[[ const r = {r}; return r.qty || 1; ]]]",
+            "plus": mini_button("mdi:plus", "grocery_saver.set_quantity", {"item": uid, "change": 1}),
+        },
+        "styles": {
+            "card": [{"padding": "8px 10px 8px 12px"}, {"border-radius": "14px"}, {"border": "1px solid var(--divider-color)"},
+                     {"box-shadow": "none"}, {"overflow": "visible"}],
+            "grid": [{"grid-template-areas": '"hdr hdr hdr hdr hdr" "check name minus qty plus" "check sub minus qty plus"'},
+                     {"grid-template-columns": "26px 1fr 34px 28px 34px"}, {"column-gap": "8px"}, {"row-gap": "0"}, {"text-align": "left"}],
+            "custom_fields": {
+                "hdr": [{"display": f"[[[ const r = {r}; return r.header ? 'block' : 'none'; ]]]"}, {"justify-self": "start"},
+                        {"font-size": "12px"}, {"font-weight": "700"}, {"letter-spacing": "0.06em"}, {"text-transform": "uppercase"},
+                        {"color": "var(--secondary-text-color)"}, {"padding": "2px 0 8px"}, {"margin-bottom": "6px"},
+                        {"border-bottom": "1px solid var(--divider-color)"}, {"width": "100%"}, {"text-align": "left"}],
+                "check": [{"color": "var(--secondary-text-color)"}, {"align-self": "center"}, {"--mdc-icon-size": "24px"}],
+                "name": [{"font-weight": "600"}, {"font-size": "15px"}, {"justify-self": "start"}, {"white-space": "normal"}, {"text-align": "left"}],
+                "sub": [{"font-size": "12px"}, {"color": "var(--secondary-text-color)"}, {"justify-self": "start"}, {"white-space": "normal"}, {"text-align": "left"}],
+                "minus": [{"align-self": "center"}],
+                "plus": [{"align-self": "center"}],
+                "qty": [{"align-self": "center"}, {"font-weight": "700"}, {"font-size": "16px"}],
+            },
+        },
+    }
+
+
+list_summary = {
+    "type": "custom:button-card", "entity": L,
+    "show_icon": False, "show_name": False, "show_state": False,
+    "tap_action": {"action": "none"},
+    "custom_fields": {
+        "count": f"""[[[ const n = Number(entity.state || 0); return n ? n + (n === 1 ? ' thing' : ' things') + ' to buy' : 'All done!'; ]]]""",
+        "est": f"""[[[ const a = entity.attributes; return a.priced ? 'about $' + Number(a.estimate || 0).toFixed(2) + (a.priced < Number(entity.state) ? ' so far' : '') : ''; ]]]""",
+        "tip": "Tap an item to tick it off · hold to edit or move aisle",
+    },
+    "styles": {
+        "card": [{"padding": "14px 16px"}, {"border-radius": "18px"}, {"border": "none"}, {"box-shadow": "none"},
+                 {"background": "linear-gradient(135deg, rgba(25,135,84,0.14), rgba(25,135,84,0.04))"}],
+        "grid": [{"grid-template-areas": '"count est" "tip tip"'}, {"grid-template-columns": "1fr auto"}, {"row-gap": "2px"}, {"text-align": "left"}],
+        "custom_fields": {
+            "count": [{"font-size": "20px"}, {"font-weight": "700"}, {"justify-self": "start"}],
+            "est": [{"font-size": "14px"}, {"font-weight": "600"}, {"color": "var(--success-color, #2f9e44)"}, {"align-self": "center"}],
+            "tip": [{"font-size": "12px"}, {"color": "var(--secondary-text-color)"}, {"justify-self": "start"}],
+        },
+    },
+}
+
+
+def dyn_pill(icon, name_js, action, data=None, dim_js=None):
+    c = pill(icon, "x", action, data)
+    c["name"] = name_js
+    c["entity"] = L
+    c["show_state"] = False
+    c["triggers_update"] = [L]
+    if dim_js:
+        c["styles"]["card"].append({"opacity": dim_js})
+    return c
+
+
+list_tools = {"type": "grid", "columns": 3, "square": False, "cards": [
+    {**dyn_pill("mdi:sort", "[[[ return entity.attributes.order === 'store' ? 'By store' : 'By aisle'; ]]]",
+                "select.select_option",
+                {"entity_id": "select.grocery_saver_shopping_list_order",
+                 "option": "[[[ return entity.attributes.order === 'store' ? 'By aisle' : 'By cheapest store'; ]]]"}),
+     "icon": "[[[ return entity.attributes.order === 'store' ? 'mdi:store' : 'mdi:sort-variant'; ]]]"},
+    dyn_pill("mdi:undo", "[[[ return entity.attributes.last_ticked ? 'Undo tick' : 'Undo'; ]]]", "grocery_saver.undo_tick",
+             dim_js="[[[ return entity.attributes.last_ticked ? '1' : '0.4'; ]]]"),
+    dyn_pill("mdi:broom", "[[[ const t = entity.attributes.ticked || 0; return 'Clear ' + t + ' ticked'; ]]]", "grocery_saver.clear_ticked",
+             dim_js="[[[ return entity.attributes.ticked ? '1' : '0.4'; ]]]"),
+]}
+
+AISLES = [("produce", "Fruit & veg", "mdi:food-apple-outline"), ("meat", "Meat & seafood", "mdi:food-steak"),
+          ("dairy", "Dairy, eggs & fridge", "mdi:cheese"), ("bakery", "Bakery", "mdi:baguette"),
+          ("breakfast", "Breakfast & spreads", "mdi:bowl-mix-outline"), ("pantry", "Pantry", "mdi:pasta"),
+          ("snacks", "Snacks & sweets", "mdi:cookie-outline"), ("drinks", "Drinks", "mdi:cup-outline"),
+          ("frozen", "Frozen", "mdi:snowflake"), ("household", "Household & cleaning", "mdi:spray-bottle"),
+          ("personal", "Health & beauty", "mdi:lotion-outline"), ("baby", "Baby", "mdi:baby-bottle-outline"),
+          ("pet", "Pet", "mdi:paw"), ("other", "Other", "mdi:cart-outline")]
+EDIT_VIS = [{"condition": "state", "entity": E, "state_not": "none"}]
+EUID = f"[[[ return states['{E}'].attributes.uid; ]]]"
+
+
+def aisle_chip(key, name, icon):
+    return {
+        "type": "custom:button-card", "entity": E, "icon": icon, "name": name, "show_state": False, "layout": "icon_name",
+        "tap_action": {"action": "perform-action", "perform_action": "grocery_saver.set_aisle",
+                       "data": {"item": EUID, "aisle": key}, "haptic": "light"},
+        "styles": {"card": [{"padding": "8px 10px"}, {"border-radius": "999px"}, {"box-shadow": "none"},
+                            {"border": f"[[[ return entity.attributes.aisle === '{key}' ? '2px solid var(--primary-color)' : '1px solid var(--divider-color)'; ]]]"},
+                            {"background": f"[[[ return entity.attributes.aisle === '{key}' ? 'rgba(var(--rgb-primary-color),0.12)' : 'none'; ]]]"}],
+                   "icon": [{"width": "16px"}], "name": [{"font-size": "12px"}, {"justify-self": "start"}, {"white-space": "normal"}, {"text-align": "left"}]},
+    }
+
+
+edit_panel = [
+    {"type": "custom:button-card", "entity": E, "visibility": EDIT_VIS, "show_icon": False, "show_name": False, "show_state": False,
+     "tap_action": {"action": "perform-action", "perform_action": "grocery_saver.edit_item", "data": {}},
+     "custom_fields": {
+         "t": "[[[ return 'Editing ' + (entity.attributes.name || ''); ]]]",
+         "s": "[[[ return entity.attributes.note || 'Choose an aisle; it is remembered next time.'; ]]]",
+         "x": '<ha-icon icon="mdi:close"></ha-icon>',
+     },
+     "styles": {"card": [{"padding": "12px 14px"}, {"border-radius": "14px"}, {"box-shadow": "none"},
+                         {"border": "2px solid var(--primary-color)"}],
+                "grid": [{"grid-template-areas": '"t x" "s x"'}, {"grid-template-columns": "1fr 30px"}, {"text-align": "left"}],
+                "custom_fields": {"t": [{"font-weight": "700"}, {"justify-self": "start"}, {"white-space": "normal"}, {"text-align": "left"}],
+                                  "s": [{"font-size": "12px"}, {"color": "var(--secondary-text-color)"}, {"justify-self": "start"}, {"white-space": "normal"}, {"text-align": "left"}],
+                                  "x": [{"align-self": "center"}]}}},
+    {"type": "grid", "columns": 2, "square": False, "visibility": EDIT_VIS, "cards": [aisle_chip(*a) for a in AISLES]},
+    {"type": "grid", "columns": 2, "square": False, "visibility": EDIT_VIS, "cards": [
+        {**pill("mdi:trash-can-outline", "Remove from list", "grocery_saver.set_quantity", {"item": EUID, "qty": 0}), "entity": E, "show_state": False},
+        pill("mdi:check", "Done", "grocery_saver.edit_item", {}),
+    ]},
+]
+
+
+def again_chip(n):
+    g = f"(states['sensor.grocery_saver_buy_again'].attributes.suggestions || [])[{n - 1}] || {{}}"
+    return {
+        "type": "custom:button-card", "entity": "sensor.grocery_saver_buy_again", "show_icon": False, "show_name": False, "show_state": False,
+        "visibility": [{"condition": "numeric_state", "entity": "sensor.grocery_saver_buy_again", "above": n - 0.5}],
+        "tap_action": {"action": "perform-action", "perform_action": "grocery_saver.add_suggestion", "data": {"index": n}, "haptic": "success"},
+        "custom_fields": {
+            "p": '<ha-icon icon="mdi:plus-circle-outline"></ha-icon>',
+            "n": f"[[[ const g = {g}; return g.name || ''; ]]]",
+            "c": f"[[[ const g = {g}; return g.count > 1 ? '×' + g.count : ''; ]]]",
+        },
+        "styles": {"card": [{"padding": "8px 10px"}, {"border-radius": "12px"}, {"border": "1px dashed var(--divider-color)"}, {"box-shadow": "none"}],
+                   "grid": [{"grid-template-areas": '"p n c"'}, {"grid-template-columns": "22px 1fr auto"}, {"column-gap": "6px"}],
+                   "custom_fields": {"p": [{"color": "var(--primary-color)"}, {"--mdc-icon-size": "18px"}],
+                                     "n": [{"font-size": "13px"}, {"justify-self": "start"}, {"white-space": "normal"}, {"text-align": "left"}],
+                                     "c": [{"font-size": "11px"}, {"color": "var(--secondary-text-color)"}]}},
+    }
+
+
 MD_STYLE = {
     "card_mod": {
         "style": {
@@ -371,10 +549,15 @@ view = {
         ]},
         {"type": "grid", "cards": [
             {"type": "heading", "heading": "Shopping list", "icon": "mdi:format-list-checks"},
-            {"type": "todo-list", "entity": "todo.shopping_list", "hide_completed": True,
-             "card_mod": {"style": f"ha-card {{ {CARD_BASE} }}"}},
-            {"type": "markdown", "text_only": True,
-             "content": "<small>Write quantities like \"2 x Milk 2L\" and include brand or size for better matches. Items added from search stay locked to that product; the other stores find their cheapest equivalent.</small>"},
+            list_summary,
+            {"type": "entities", "card_mod": {"style": f"ha-card {{ {CARD_BASE} }}"},
+             "entities": [{"entity": "text.grocery_saver_add_to_list", "name": "Add: milk, 2 bread, eggs…", "icon": "mdi:playlist-plus"}]},
+            list_tools,
+            *edit_panel,
+            *[list_row(n) for n in range(1, 41)],
+            {"type": "heading", "heading": "Buy again", "heading_style": "subtitle", "icon": "mdi:history",
+             "visibility": [{"condition": "numeric_state", "entity": "sensor.grocery_saver_buy_again", "above": 0.5}]},
+            {"type": "grid", "columns": 2, "square": False, "cards": [again_chip(n) for n in range(1, 13)]},
         ]},
         {"type": "grid", "cards": [
             {"type": "heading", "heading": "Deals on your regulars", "icon": "mdi:tag-heart-outline"},

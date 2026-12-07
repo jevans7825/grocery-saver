@@ -61,3 +61,77 @@ use_candidate:
           min: 1
           max: 15
 auto_match:
+add_items:
+  fields:
+    items:
+      required: true
+      example: '["500g beef mince", "2 x onion", "milk"]'
+      selector:
+        object:
+    source:
+      example: Spaghetti bolognese
+      selector:
+        text:
+set_quantity:
+  fields:
+    item:
+      required: true
+      selector:
+        text:
+    qty:
+      selector:
+        number:
+          min: 0
+          max: 99
+    change:
+      selector:
+        number:
+          min: -99
+          max: 99
+tick_item:
+  fields:
+    item:
+      required: true
+      selector:
+        text:
+undo_tick:
+set_aisle:
+  fields:
+    item:
+      required: true
+      selector:
+        text:
+    aisle:
+      required: true
+      selector:
+        select:
+          options: [baby, pet, frozen, produce, meat, dairy, bakery, breakfast, pantry, snacks, drinks, household, personal, other]
+set_note:
+  fields:
+    item:
+      required: true
+      selector:
+        text:
+    note:
+      selector:
+        text:
+edit_item:
+  fields:
+    item:
+      selector:
+        text:
+clear_ticked:
+add_suggestion:
+  fields:
+    index:
+      required: true
+      selector:
+        number:
+          min: 1
+          max: 12
+    qty:
+      default: 1
+      selector:
+        number:
+          min: 1
+          max: 99

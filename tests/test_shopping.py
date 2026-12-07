@@ -1,0 +1,131 @@
+from unittest.mock import patch
+
+from pytest_homeassistant_custom_component.common import MockConfigEntry
+
+from custom_components.grocery_saver.shopping import build_view, categorise, plan_add, record_bought, split_items, suggestions
+
+from .test_integration import fake_search
+
+
+def test_categorise():
+    assert categorise("Moccona Instant Coffee Classic Medium Roast 200g") == "drinks"
+    assert categorise("2 x Full Cream Milk 3L") == "dairy"
+    assert categorise("peanut butter") == "breakfast"
+    assert categorise("ice cream") == "frozen"
+    assert categorise("frozen peas") == "frozen"
+    assert categorise("chocolate milk") == "dairy"
+    assert categorise("milk chocolate") == "snacks"
+    assert categorise("bananas") == "produce"
+    assert categorise("toilet rolls") == "household"
+    assert categorise("unicorn food") == "other"
+
+
+def test_split_and_merge():
+    assert split_items("milk, 2 bread; 500g mince\neggs") == ["Milk", "2 x Bread", "500g mince", "Eggs"]
+    existing = [{"uid": "a", "summary": "2 x Milk 2L"}]
+    assert plan_add(existing, "milk 2l") == {"action": "update", "uid": "a", "old": "2 x Milk 2L", "summary": "3 x Milk 2L"}
+    assert plan_add(existing, "3 x Eggs") == {"action": "add", "summary": "3 x Eggs"}
+
+
+def test_view_and_suggestions():
+    items = [{"uid": "1", "summary": "Bread"}, {"uid": "2", "summary": "2 x Milk 2L"}, {"uid": "3", "summary": "Apples"}]
+    rows = build_view(items, {"bread": {"note": "for Toasties"}}, [
+        {"item": "Milk 2L", "cheapest": "aldi", "best_price": 6.78, "prices": {"aldi": {"special": True}}}],
+        "aisle", {"aldi": "Aldi"})
+    assert [r["name"] for r in rows] == ["Apples", "Milk 2L", "Bread"]
+    assert [r["header"] for r in rows] == [True, True, True]
+    assert rows[1]["store"] == "Aldi" and rows[1]["price"] == 6.78 and rows[1]["special"]
+    assert rows[2]["note"] == "for Toasties"
+    rows = build_view(items, {}, [{"item": "Milk 2L", "cheapest": "aldi", "best_price": 6.78}], "store", {"aldi": "Aldi"})
+    assert [r["group"] for r in rows] == ["Aldi", "Not priced yet", "Not priced yet"]
+    bought = {}
+    for n in ["Milk", "2 x milk", "Bread"]:
+        record_bought(bought, n, "2026-12-07")
+    assert [s["name"] for s in suggestions(bought, set())] == ["milk", "Bread"]
+    assert [s["name"] for s in suggestions(bought, {"milk"})] == ["Bread"]
+
+
+async def _setup(hass):
+    sl = MockConfigEntry(domain="shopping_list")
+    sl.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(sl.entry_id)
+    await hass.async_block_till_done()
+    await hass.services.async_call("shopping_list", "complete_all", {}, blocking=True)
+    await hass.services.async_call("shopping_list", "clear_completed_items", {}, blocking=True)
+    entry = MockConfigEntry(domain="grocery_saver", data={
+        "todo_entity": "todo.shopping_list", "stores": ["woolworths", "coles", "aldi"],
+        "cache_hours": 12, "update_minutes": 60})
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    return entry
+
+
+async def _items(hass):
+    r = await hass.services.async_call("todo", "get_items", {"entity_id": "todo.shopping_list"}, blocking=True, return_response=True)
+    return [(i["summary"], i["status"]) for i in r["todo.shopping_list"]["items"]]
+
+
+async def test_shopping_list_services(hass):
+    with patch("custom_components.grocery_saver.stores.StoreClient.search", fake_search):
+        entry = await _setup(hass)
+        gs = "grocery_saver"
+        res = await hass.services.async_call(gs, "add_items", {"items": ["Milk 2L", "2 x Tim Tams"], "source": "Lunches"},
+                                             blocking=True, return_response=True)
+        assert res == {"added": ["Milk 2L", "2 x Tim Tams"], "merged": []}
+        res = await hass.services.async_call(gs, "add_items", {"items": "milk 2l, bananas", "source": "Smoothie"},
+                                             blocking=True, return_response=True)
+        assert res == {"added": ["Bananas"], "merged": ["2 x Milk 2L"]}
+        await hass.async_block_till_done(wait_background_tasks=True)
+
+        st = hass.states.get("sensor.grocery_saver_shopping_list")
+        assert st.state == "3"
+        rows = st.attributes["rows"]
+        assert [(r["name"], r["aisle"]) for r in rows] == [("Bananas", "produce"), ("Milk 2L", "dairy"), ("Tim Tams", "snacks")]
+        milk = rows[1]
+        assert milk["qty"] == 2 and milk["note"] == "for Lunches, Smoothie"
+        assert milk["store"] == "Aldi" and milk["price"] == 6.78
+
+        await hass.services.async_call(gs, "set_quantity", {"item": milk["uid"], "change": 1}, blocking=True)
+        await hass.services.async_call(gs, "set_quantity", {"item": "Bananas", "qty": 0}, blocking=True)
+        await hass.services.async_call(gs, "set_aisle", {"item": "Tim Tams", "aisle": "Pantry"}, blocking=True)
+        await hass.async_block_till_done(wait_background_tasks=True)
+        assert sorted(await _items(hass)) == [("2 x Tim Tams", "needs_action"), ("3 x Milk 2L", "needs_action")]
+        rows = hass.states.get("sensor.grocery_saver_shopping_list").attributes["rows"]
+        assert [(r["name"], r["aisle"]) for r in rows] == [("Milk 2L", "dairy"), ("Tim Tams", "pantry")]
+
+        # Edit panel
+        await hass.services.async_call(gs, "edit_item", {"item": "Tim Tams"}, blocking=True)
+        assert hass.states.get("sensor.grocery_saver_editing_item").state == "2 x Tim Tams"
+        await hass.services.async_call(gs, "edit_item", {}, blocking=True)
+        assert hass.states.get("sensor.grocery_saver_editing_item").state == "none"
+
+        # Tick, undo, tick again, buy again
+        await hass.services.async_call(gs, "tick_item", {"item": "Tim Tams"}, blocking=True)
+        await hass.async_block_till_done(wait_background_tasks=True)
+        st = hass.states.get("sensor.grocery_saver_shopping_list")
+        assert st.state == "1" and st.attributes["last_ticked"] == "2 x Tim Tams" and st.attributes["ticked"] == 1
+        assert hass.states.get("sensor.grocery_saver_buy_again").attributes["suggestions"][0]["name"] == "Tim Tams"
+        await hass.services.async_call(gs, "undo_tick", {}, blocking=True)
+        await hass.async_block_till_done(wait_background_tasks=True)
+        assert hass.states.get("sensor.grocery_saver_shopping_list").state == "2"
+        assert hass.states.get("sensor.grocery_saver_buy_again").state == "0"
+        await hass.services.async_call(gs, "tick_item", {"item": "Tim Tams"}, blocking=True)
+        await hass.services.async_call(gs, "clear_ticked", {}, blocking=True)
+        await hass.async_block_till_done(wait_background_tasks=True)
+        assert await _items(hass) == [("3 x Milk 2L", "needs_action")]
+        res = await hass.services.async_call(gs, "add_suggestion", {"index": 1}, blocking=True, return_response=True)
+        assert res == {"added": "Tim Tams"}
+
+        # Quick add box and list order
+        await hass.services.async_call("text", "set_value", {"entity_id": "text.grocery_saver_add_to_list",
+                                                             "value": "eggs, 2 bread"}, blocking=True)
+        await hass.services.async_call("select", "select_option", {"entity_id": "select.grocery_saver_shopping_list_order",
+                                                                    "option": "By cheapest store"}, blocking=True)
+        await hass.async_block_till_done(wait_background_tasks=True)
+        assert hass.states.get("text.grocery_saver_add_to_list").state == ""
+        st = hass.states.get("sensor.grocery_saver_shopping_list")
+        assert st.attributes["order"] == "store"
+        assert {r["summary"] for r in st.attributes["rows"]} == {"3 x Milk 2L", "Tim Tams", "Eggs", "2 x Bread"}
+        assert st.attributes["rows"][0]["group"] == "Aldi"
+    assert await hass.config_entries.async_unload(entry.entry_id)

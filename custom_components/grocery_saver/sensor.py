@@ -17,7 +17,7 @@ from .compare import STORE_NAMES, list_name_for
 from .const import DOMAIN, device_info
 from .coordinator import GrocerySaverCoordinator
 
-BIG_ATTRS = frozenset({"split_by_store", "rows", "specials", "fake_specials", "unpriced", "results", "deals", "fake", "pending", "candidates"})
+BIG_ATTRS = frozenset({"split_by_store", "rows", "specials", "fake_specials", "unpriced", "results", "deals", "fake", "pending", "candidates", "suggestions", "aisles"})
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -103,6 +103,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_e
     entities: list[SensorEntity] = [GrocerySaverSensor(coordinator, entry, d) for d in descs]
     entities.append(SearchResultsSensor(coordinator, entry))
     entities.append(WatchDealsSensor(coordinator, entry))
+    entities += [ShoppingListSensor(coordinator, entry), BuyAgainSensor(coordinator, entry),
+                 EditingSensor(coordinator, entry)]
     async_add_entities(entities)
 
 
@@ -221,4 +223,94 @@ class WatchDealsSensor(CoordinatorEntity[GrocerySaverCoordinator], SensorEntity)
             "deals": r.get("deals", []),
             "fake": r.get("fake", []),
             "pending": r.get("pending", []),
+        }
+
+
+class _ListSensor(CoordinatorEntity[GrocerySaverCoordinator], SensorEntity):
+    """Base for sensors that follow the shopping list view."""
+
+    _attr_has_entity_name = True
+    _unrecorded_attributes = BIG_ATTRS
+    _key = ""
+
+    def __init__(self, coordinator: GrocerySaverCoordinator, entry: ConfigEntry) -> None:
+        super().__init__(coordinator)
+        self._attr_unique_id = f"{entry.entry_id}_{self._key}"
+        self._attr_device_info = device_info(entry.entry_id)
+
+    async def async_added_to_hass(self) -> None:
+        await super().async_added_to_hass()
+        self.async_on_remove(self.coordinator.add_list_listener(self.async_write_ha_state))
+
+    @property
+    def available(self) -> bool:
+        return True
+
+
+class ShoppingListSensor(_ListSensor):
+    """The shopping list grouped by aisle (or by cheapest store), with prices."""
+
+    _attr_name = "Shopping list"
+    _attr_icon = "mdi:format-list-checks"
+    _attr_native_unit_of_measurement = "items"
+    _key = "shopping_list"
+
+    @property
+    def native_value(self) -> int:
+        return len(self.coordinator.list_rows)
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        c = self.coordinator
+        rows = c.list_rows
+        priced = [r["price"] for r in rows if r.get("price") is not None]
+        return {
+            "rows": rows,
+            "order": c.list_order,
+            "ticked": c.list_done,
+            "last_ticked": c.last_ticked["summary"] if c.last_ticked else None,
+            "estimate": round(sum(priced), 2),
+            "priced": len(priced),
+            "groups": len({r["group"] for r in rows}),
+        }
+
+
+class BuyAgainSensor(_ListSensor):
+    """Things you often buy that aren't on the list right now."""
+
+    _attr_name = "Buy again"
+    _attr_icon = "mdi:history"
+    _attr_native_unit_of_measurement = "items"
+    _key = "buy_again"
+
+    @property
+    def native_value(self) -> int:
+        return len(self.coordinator.suggestions())
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        return {"suggestions": self.coordinator.suggestions()}
+
+
+class EditingSensor(_ListSensor):
+    """The list item being edited on the dashboard ("none" when closed)."""
+
+    _attr_name = "Editing item"
+    _attr_icon = "mdi:pencil"
+    _key = "editing_item"
+
+    @property
+    def native_value(self) -> str:
+        r = self.coordinator.editing()
+        return r["summary"] if r else "none"
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        from .shopping import AISLE_ICONS, AISLE_KEYS, AISLE_LABELS
+
+        r = self.coordinator.editing() or {}
+        return {
+            "uid": r.get("uid"), "name": r.get("name"), "qty": r.get("qty"), "aisle": r.get("aisle"),
+            "note": r.get("note"),
+            "aisles": [{"key": k, "name": AISLE_LABELS[k], "icon": AISLE_ICONS[k]} for k in AISLE_KEYS],
         }

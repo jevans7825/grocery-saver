@@ -111,7 +111,7 @@ async def test_search_and_add(hass):
         assert it["summary"] == "2 x Arnott's Tim Tams Original 200g"
         await hass.services.async_call("grocery_saver", "refresh", {}, blocking=True)
         coord = entry.runtime_data
-        assert coord._pins == {"2 x arnott's tim tams original 200g": {"woolworths": "4"}}
+        assert coord._pins == {"arnott's tim tams original 200g": {"woolworths": "4"}}
         assert hass.states.get("text.grocery_saver_product_search").state == "tim tam"
     await hass.config_entries.async_unload(entry.entry_id)
 
