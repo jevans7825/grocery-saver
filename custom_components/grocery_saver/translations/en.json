@@ -222,6 +222,58 @@
           "description": "How many."
         }
       }
+    },
+    "recipe_import": {
+      "name": "Import a recipe",
+      "description": "Save the recipe from a recipe web page to your recipes.",
+      "fields": {
+        "url": {
+          "name": "Link",
+          "description": "The recipe's web page."
+        },
+        "family": {
+          "name": "Family recipe",
+          "description": "Mark it as a family recipe."
+        }
+      }
+    },
+    "recipe_to_shopping_list": {
+      "name": "Add a recipe to the shopping list",
+      "description": "Put a saved recipe's ingredients on the shopping list (salt, pepper and water are skipped).",
+      "fields": {
+        "recipe": {
+          "name": "Recipe",
+          "description": "Recipe name or id."
+        },
+        "servings": {
+          "name": "Serves",
+          "description": "Scale the ingredients to this many serves."
+        },
+        "include_pantry": {
+          "name": "Include pantry basics",
+          "description": "Also add salt, pepper, water and the like."
+        }
+      }
+    },
+    "recipe_search": {
+      "name": "Search recipes online",
+      "description": "Search TheMealDB for recipes.",
+      "fields": {
+        "query": {
+          "name": "Search",
+          "description": "Dish or main ingredient."
+        }
+      }
+    },
+    "recipe_save_online": {
+      "name": "Save an online recipe",
+      "description": "Save a recipe from recipe_search results.",
+      "fields": {
+        "online_id": {
+          "name": "Online id",
+          "description": "online_id from recipe_search."
+        }
+      }
     }
   },
   "entity": {}

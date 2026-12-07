@@ -1,0 +1,250 @@
+"""Recipes: websocket commands for the recipes card, services, and serving the card."""
+
+from __future__ import annotations
+
+import logging
+from pathlib import Path
+from typing import Any
+
+import voluptuous as vol
+
+from homeassistant.components import websocket_api
+from homeassistant.core import HomeAssistant, ServiceCall, ServiceResponse, SupportsResponse, callback
+from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
+import homeassistant.helpers.config_validation as cv
+
+from .const import DOMAIN
+from .recipes import RecipeBook, RecipeError
+
+_LOGGER = logging.getLogger(__name__)
+
+CARD_URL = "/grocery_saver_static/grocery-saver-recipes-card.js"
+CARD_FILE = Path(__file__).parent / "www" / "grocery-saver-recipes-card.js"
+DATA_BOOK = f"{DOMAIN}_recipes"
+
+RECIPE_SCHEMA = vol.Schema({
+    vol.Optional("id"): vol.Any(None, str),
+    vol.Required("name"): str,
+    vol.Optional("description"): vol.Any(None, str),
+    vol.Optional("author"): vol.Any(None, str),
+    vol.Optional("notes"): vol.Any(None, str),
+    vol.Optional("image"): vol.Any(None, str),
+    vol.Optional("source"): vol.Any(None, str),
+    vol.Optional("source_name"): vol.Any(None, str),
+    vol.Optional("servings"): vol.Any(None, vol.Coerce(int)),
+    vol.Optional("prep_minutes"): vol.Any(None, vol.Coerce(int)),
+    vol.Optional("cook_minutes"): vol.Any(None, vol.Coerce(int)),
+    vol.Optional("ingredients"): vol.Any(str, [str]),
+    vol.Optional("steps"): vol.Any(str, [str]),
+    vol.Optional("tags"): vol.Any(str, [str]),
+    vol.Optional("family"): bool,
+    vol.Optional("favourite"): bool,
+    vol.Optional("online_id"): vol.Any(None, str),
+}, extra=vol.REMOVE_EXTRA)
+
+
+def get_book(hass: HomeAssistant) -> RecipeBook:
+    return hass.data[DATA_BOOK]
+
+
+def _coordinator(hass: HomeAssistant):
+    entries = hass.config_entries.async_loaded_entries(DOMAIN)
+    if not entries:
+        raise HomeAssistantError("Grocery Saver is not set up")
+    return entries[0].runtime_data
+
+
+async def add_to_shopping_list(hass: HomeAssistant, items: list[str], recipe_name: str) -> dict[str, Any]:
+    """Put items on the shopping list that Grocery Saver prices."""
+    items = [i.strip() for i in items if i and i.strip()]
+    if not items:
+        return {"added": 0, "merged": 0}
+    coord = _coordinator(hass)
+    if hasattr(coord, "async_add_items"):
+        # Newer list: merges duplicates, files into aisles, notes "for <recipe>".
+        result = await coord.async_add_items(items, recipe_name)
+        if isinstance(result, dict):
+            def _n(v):
+                return len(v) if isinstance(v, (list, tuple)) else int(v or 0)
+            return {"added": _n(result.get("added")), "merged": _n(result.get("merged"))}
+        return {"added": len(items), "merged": 0}
+    for item in items:
+        await coord.async_add_item(item)
+    return {"added": len(items), "merged": 0}
+
+
+# ------------------------------------------------------------ websocket
+
+
+def _ws(hass, connection, msg, fn):
+    """Run fn() and reply, turning RecipeError into a readable error."""
+    try:
+        connection.send_result(msg["id"], fn())
+    except RecipeError as err:
+        connection.send_error(msg["id"], "recipe_error", str(err))
+
+
+@websocket_api.websocket_command({vol.Required("type"): "grocery_saver/recipes/list"})
+@callback
+def ws_list(hass, connection, msg):
+    _ws(hass, connection, msg, lambda: {"recipes": get_book(hass).summaries()})
+
+
+@websocket_api.websocket_command({vol.Required("type"): "grocery_saver/recipes/get", vol.Required("recipe_id"): str})
+@callback
+def ws_get(hass, connection, msg):
+    _ws(hass, connection, msg, lambda: get_book(hass).get(msg["recipe_id"]))
+
+
+@websocket_api.websocket_command(
+    {vol.Required("type"): "grocery_saver/recipes/save", vol.Required("recipe"): RECIPE_SCHEMA})
+@callback
+def ws_save(hass, connection, msg):
+    _ws(hass, connection, msg, lambda: get_book(hass).save(msg["recipe"]))
+
+
+@websocket_api.websocket_command({vol.Required("type"): "grocery_saver/recipes/delete", vol.Required("recipe_id"): str})
+@callback
+def ws_delete(hass, connection, msg):
+    _ws(hass, connection, msg, lambda: get_book(hass).delete(msg["recipe_id"]) or {"deleted": msg["recipe_id"]})
+
+
+@websocket_api.websocket_command({vol.Required("type"): "grocery_saver/recipes/favourite",
+                                  vol.Required("recipe_id"): str, vol.Required("favourite"): bool})
+@callback
+def ws_favourite(hass, connection, msg):
+    _ws(hass, connection, msg, lambda: get_book(hass).set_favourite(msg["recipe_id"], msg["favourite"]))
+
+
+@websocket_api.websocket_command({vol.Required("type"): "grocery_saver/recipes/search_online",
+                                  vol.Required("query"): str})
+@websocket_api.async_response
+async def ws_search_online(hass, connection, msg):
+    try:
+        results = await get_book(hass).async_search_online(msg["query"])
+        connection.send_result(msg["id"], {"results": results})
+    except RecipeError as err:
+        connection.send_error(msg["id"], "recipe_error", str(err))
+
+
+@websocket_api.websocket_command({vol.Required("type"): "grocery_saver/recipes/online_recipe",
+                                  vol.Required("online_id"): str})
+@websocket_api.async_response
+async def ws_online_recipe(hass, connection, msg):
+    try:
+        connection.send_result(msg["id"], await get_book(hass).async_online_recipe(msg["online_id"]))
+    except RecipeError as err:
+        connection.send_error(msg["id"], "recipe_error", str(err))
+
+
+@websocket_api.websocket_command({vol.Required("type"): "grocery_saver/recipes/import_url", vol.Required("url"): str})
+@websocket_api.async_response
+async def ws_import_url(hass, connection, msg):
+    try:
+        connection.send_result(msg["id"], await get_book(hass).async_import_url(msg["url"]))
+    except RecipeError as err:
+        connection.send_error(msg["id"], "recipe_error", str(err))
+
+
+@websocket_api.websocket_command({vol.Required("type"): "grocery_saver/recipes/shopping_preview",
+                                  vol.Required("recipe"): dict, vol.Optional("servings"): vol.Any(None, int)})
+@callback
+def ws_shopping_preview(hass, connection, msg):
+    _ws(hass, connection, msg,
+        lambda: {"items": get_book(hass).shopping_preview(msg["recipe"], msg.get("servings"))})
+
+
+@websocket_api.websocket_command({vol.Required("type"): "grocery_saver/recipes/add_to_list",
+                                  vol.Required("items"): [str], vol.Optional("recipe_name", default=""): str})
+@websocket_api.async_response
+async def ws_add_to_list(hass, connection, msg):
+    try:
+        result = await add_to_shopping_list(hass, msg["items"], msg["recipe_name"])
+        connection.send_result(msg["id"], result)
+    except HomeAssistantError as err:
+        connection.send_error(msg["id"], "add_failed", str(err))
+
+
+# -------------------------------------------------------------- services
+
+
+def _register_services(hass: HomeAssistant) -> None:
+    book = get_book(hass)
+
+    async def _import(call: ServiceCall) -> ServiceResponse:
+        try:
+            recipe = await book.async_import_url(call.data["url"])
+        except RecipeError as err:
+            raise ServiceValidationError(str(err)) from err
+        if call.data.get("family"):
+            recipe["family"] = True
+        if recipe.get("saved_id"):
+            return {"recipe": book.get(recipe["saved_id"]), "already_saved": True}
+        return {"recipe": book.save(recipe), "already_saved": False}
+
+    async def _to_list(call: ServiceCall) -> ServiceResponse:
+        try:
+            recipe = book.get(call.data["recipe"])
+        except RecipeError as err:
+            raise ServiceValidationError(str(err)) from err
+        rows = book.shopping_preview(recipe, call.data.get("servings"))
+        items = [r["item"] for r in rows if r["include"] or call.data.get("include_pantry")]
+        result = await add_to_shopping_list(hass, items, recipe["name"])
+        return {**result, "items": items}
+
+    async def _search(call: ServiceCall) -> ServiceResponse:
+        try:
+            results = await book.async_search_online(call.data["query"])
+        except RecipeError as err:
+            raise ServiceValidationError(str(err)) from err
+        return {"results": [{k: r.get(k) for k in ("online_id", "name", "image", "tags", "saved")} for r in results]}
+
+    async def _save_online(call: ServiceCall) -> ServiceResponse:
+        try:
+            recipe = await book.async_online_recipe(call.data["online_id"])
+        except RecipeError as err:
+            raise ServiceValidationError(str(err)) from err
+        return {"recipe": book.save(recipe)}
+
+    hass.services.async_register(
+        DOMAIN, "recipe_import", _import,
+        schema=vol.Schema({vol.Required("url"): cv.url, vol.Optional("family", default=False): cv.boolean}),
+        supports_response=SupportsResponse.OPTIONAL)
+    hass.services.async_register(
+        DOMAIN, "recipe_to_shopping_list", _to_list,
+        schema=vol.Schema({vol.Required("recipe"): cv.string,
+                           vol.Optional("servings"): vol.All(vol.Coerce(int), vol.Range(min=1, max=100)),
+                           vol.Optional("include_pantry", default=False): cv.boolean}),
+        supports_response=SupportsResponse.OPTIONAL)
+    hass.services.async_register(
+        DOMAIN, "recipe_search", _search, schema=vol.Schema({vol.Required("query"): cv.string}),
+        supports_response=SupportsResponse.ONLY)
+    hass.services.async_register(
+        DOMAIN, "recipe_save_online", _save_online, schema=vol.Schema({vol.Required("online_id"): cv.string}),
+        supports_response=SupportsResponse.OPTIONAL)
+
+
+async def _register_card(hass: HomeAssistant) -> None:
+    """Serve the recipes card and load it on every dashboard."""
+    if "frontend" not in hass.config.components or getattr(hass, "http", None) is None:
+        return
+    from homeassistant.components.frontend import add_extra_js_url
+    from homeassistant.components.http import StaticPathConfig
+
+    await hass.http.async_register_static_paths([StaticPathConfig(CARD_URL, str(CARD_FILE), False)])
+    version = await hass.async_add_executor_job(lambda: int(CARD_FILE.stat().st_mtime))
+    add_extra_js_url(hass, f"{CARD_URL}?v={version}")
+
+
+async def async_setup_recipes(hass: HomeAssistant) -> None:
+    book = RecipeBook(hass)
+    await book.async_load()
+    hass.data[DATA_BOOK] = book
+    for cmd in (ws_list, ws_get, ws_save, ws_delete, ws_favourite, ws_search_online, ws_online_recipe,
+                ws_import_url, ws_shopping_preview, ws_add_to_list):
+        websocket_api.async_register_command(hass, cmd)
+    _register_services(hass)
+    try:
+        await _register_card(hass)
+    except Exception:  # noqa: BLE001 - recipes still work from services without the card
+        _LOGGER.exception("Couldn't register the recipes card")

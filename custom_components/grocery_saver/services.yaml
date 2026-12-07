@@ -135,3 +135,45 @@ add_suggestion:
         number:
           min: 1
           max: 99
+recipe_import:
+  fields:
+    url:
+      required: true
+      example: https://www.recipetineats.com/lasagna/
+      selector:
+        text:
+          type: url
+    family:
+      default: false
+      selector:
+        boolean:
+recipe_to_shopping_list:
+  fields:
+    recipe:
+      required: true
+      example: Nana's apple crumble
+      selector:
+        text:
+    servings:
+      selector:
+        number:
+          min: 1
+          max: 100
+    include_pantry:
+      default: false
+      selector:
+        boolean:
+recipe_search:
+  fields:
+    query:
+      required: true
+      example: lasagne
+      selector:
+        text:
+recipe_save_online:
+  fields:
+    online_id:
+      required: true
+      example: "mealdb:52772"
+      selector:
+        text:
