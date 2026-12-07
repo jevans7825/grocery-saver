@@ -200,12 +200,14 @@ async def test_several_lists(hass):
         assert hass.states.get("todo.jayson_s_list") is not None
         st = hass.states.get("sensor.grocery_saver_shop_mode")
         assert st.attributes["list_owner"] == user.id
-        # Personal lists can't be deleted; named ones can
-        import pytest
-        from homeassistant.exceptions import ServiceValidationError
-        with pytest.raises(ServiceValidationError):
-            await hass.services.async_call(gs, "delete_list", {"list": "Jayson's list"}, blocking=True,
-                                           return_response=True)
+        # Lists can be deleted, and a deleted personal list isn't made again on restart
+        await hass.services.async_call(gs, "delete_list", {"list": "Jayson's list"}, blocking=True, return_response=True)
+        await hass.async_block_till_done()
+        assert hass.states.get("todo.jayson_s_list") is None
+        coord = hass.config_entries.async_entries("grocery_saver")[0].runtime_data
+        assert coord.book.skip_owners == [user.id]
+        assert hass.states.get("select.grocery_saver_showing_list").state == "Main list"
+        assert hass.states.get("todo.movie_night").attributes["friendly_name"] == "Movie night"
         await hass.services.async_call(gs, "show_list", {"list": "Movie night"}, blocking=True, return_response=True)
         await hass.services.async_call(gs, "delete_list", {"list": "movie night"}, blocking=True, return_response=True)
         await hass.async_block_till_done()

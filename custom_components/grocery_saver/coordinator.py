@@ -915,7 +915,7 @@ class GrocerySaverCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         """Give everyone who can log in (a person with a user) their own list."""
         for st in self.hass.states.async_all("person"):
             uid = st.attributes.get("user_id")
-            if uid and self.book.owned_by(uid) is None:
+            if uid and self.book.owned_by(uid) is None and uid not in self.book.skip_owners:
                 self.book.create(personal_name(st.name), owner=uid)
 
 

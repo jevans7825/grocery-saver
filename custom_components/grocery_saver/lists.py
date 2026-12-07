@@ -37,14 +37,17 @@ class ListBook:
         self._store = Store[dict[str, Any]](hass, 1, f"{DOMAIN}.{entry_id}.lists")
         # [{"id", "name", "owner" (HA user id or ""), "items": [{"uid", "summary", "status", "description"}]}]
         self.lists: list[dict[str, Any]] = []
+        self.skip_owners: list[str] = []  # people whose own list was deleted (don't recreate it)
         self._listeners: list[Any] = []
         self.on_new_list: Any = None  # set by the todo platform
 
     async def async_load(self) -> None:
-        self.lists = (await self._store.async_load() or {}).get("lists", [])
+        saved = await self._store.async_load() or {}
+        self.lists = saved.get("lists", [])
+        self.skip_owners = saved.get("skip_owners", [])
 
     def _save(self) -> None:
-        self._store.async_delay_save(lambda: {"lists": self.lists}, 5)
+        self._store.async_delay_save(lambda: {"lists": self.lists, "skip_owners": self.skip_owners}, 5)
 
     def add_listener(self, cb) -> Any:
         self._listeners.append(cb)
@@ -81,6 +84,8 @@ class ListBook:
         if self.find(name):
             raise ValueError(f"There's already a list called {name}")
         new = {"id": uuid.uuid4().hex[:10], "name": name, "owner": owner, "items": []}
+        if owner in self.skip_owners:
+            self.skip_owners.remove(owner)
         self.lists.append(new)
         if self.on_new_list:
             self.on_new_list(new)
@@ -91,8 +96,8 @@ class ListBook:
         x = self.get(list_id)
         if x is None:
             raise ValueError("No such list")
-        if x.get("owner"):
-            raise ValueError(f"{x['name']} belongs to a person, so it can't be deleted")
+        if x.get("owner") and x["owner"] not in self.skip_owners:
+            self.skip_owners.append(x["owner"])
         self.lists.remove(x)
         self.changed(list_id)
         return x

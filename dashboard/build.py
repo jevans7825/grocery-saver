@@ -455,14 +455,14 @@ new_list_box = {"type": "entities", "card_mod": {"style": f"ha-card {{ {CARD_BAS
 
 delete_list_pill = {
     **pill("mdi:playlist-remove", "x", "none"), "entity": L, "triggers_update": [L], "show_state": False,
-    "name": "[[[ const a = entity.attributes; return a.list_key === 'main' ? 'The main list stays' : a.list_owner ? 'Your own list stays' : 'Hold to delete ' + a.list; ]]]",
+    "name": "[[[ const a = entity.attributes; return a.list_key === 'main' ? 'The main list stays' : 'Hold to delete ' + a.list; ]]]",
     "tap_action": {"action": "none"},
     "hold_action": {"action": "perform-action", "perform_action": "grocery_saver.delete_list",
                     "data": {"list": "[[[ return entity.attributes.list_key; ]]]"},
                     "confirmation": {"text": "Delete this list and everything on it?"}},
 }
 delete_list_pill["styles"] = {**delete_list_pill["styles"], "card": [*delete_list_pill["styles"]["card"],
-    {"opacity": "[[[ const a = entity.attributes; return a.list_key === 'main' || a.list_owner ? '0.45' : '1'; ]]]"}]}
+    {"opacity": "[[[ const a = entity.attributes; return a.list_key === 'main' ? '0.45' : '1'; ]]]"}]}
 
 
 def dyn_pill(icon, name_js, action, data=None, dim_js=None):
