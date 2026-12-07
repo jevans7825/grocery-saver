@@ -67,8 +67,42 @@
         "qty": {
           "name": "Quantity",
           "description": "How many to buy."
+        },
+        "target": {
+          "name": "Add to",
+          "description": "list = shopping list, watch = watch list."
         }
       }
+    },
+    "add_item": {
+      "name": "Add item",
+      "description": "Add an item to the shopping list, optionally locked to one store's product.",
+      "fields": {
+        "item": {
+          "name": "Item",
+          "description": "What to add."
+        },
+        "qty": {
+          "name": "Quantity",
+          "description": "How many."
+        },
+        "store": {
+          "name": "Store",
+          "description": "Store of the locked product."
+        },
+        "product_id": {
+          "name": "Product id",
+          "description": "That store's product id."
+        }
+      }
+    },
+    "watch_from_list": {
+      "name": "Watch my shopping list",
+      "description": "Add every item on the shopping list to the watch list."
+    },
+    "refresh_watch": {
+      "name": "Check watch list now",
+      "description": "Price every watch list item now instead of waiting for the night run."
     }
   }
 }

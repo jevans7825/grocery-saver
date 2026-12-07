@@ -9,7 +9,7 @@ from homeassistant.helpers.device_registry import DeviceEntryType, DeviceInfo
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
-from .const import DOMAIN
+from .const import DOMAIN, device_info
 from .coordinator import GrocerySaverCoordinator
 
 
@@ -29,10 +29,7 @@ class ProductSearch(CoordinatorEntity[GrocerySaverCoordinator], TextEntity):
     def __init__(self, coordinator: GrocerySaverCoordinator, entry: ConfigEntry) -> None:
         super().__init__(coordinator)
         self._attr_unique_id = f"{entry.entry_id}_product_search"
-        self._attr_device_info = DeviceInfo(
-            identifiers={(DOMAIN, entry.entry_id)}, name="Grocery Saver",
-            manufacturer="Grocery Saver", entry_type=DeviceEntryType.SERVICE,
-        )
+        self._attr_device_info = device_info(entry.entry_id)
 
     @property
     def available(self) -> bool:

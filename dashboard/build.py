@@ -113,8 +113,10 @@ def search_row(n):
         "visibility": [{"condition": "numeric_state", "entity": S + "search_results", "above": n - 0.5}],
         "tap_action": {"action": "perform-action", "perform_action": "grocery_saver.add_search_result", "data": {"index": n},
                        "haptic": "success"},
-        "hold_action": {"action": "perform-action", "perform_action": "grocery_saver.add_search_result", "data": {"index": n, "qty": 2},
-                        "haptic": "success"},
+        "hold_action": {"action": "perform-action", "perform_action": "grocery_saver.add_search_result",
+                        "data": {"index": n, "target": "watch"}, "haptic": "success"},
+        "double_tap_action": {"action": "perform-action", "perform_action": "grocery_saver.add_search_result",
+                              "data": {"index": n, "qty": 2}, "haptic": "success"},
         "custom_fields": {
             "img": f"""[[[ const r = {r};
               return r.image ? '<img src="' + r.image + '" style="width:56px;height:56px;object-fit:contain;background:#fff;border-radius:12px;display:block">'
@@ -146,6 +148,60 @@ def search_row(n):
                 "add": [{"color": "var(--primary-color)"}, {"align-self": "center"}, {"--mdc-icon-size": "26px"}],
             },
         },
+    }
+
+
+def deal_row(n):
+    d = f"(states['{S}watch_list_deals'].attributes.deals || [])[{n - 1}] || {{}}"
+    return {
+        "type": "custom:button-card",
+        "entity": S + "watch_list_deals",
+        "show_icon": False, "show_name": False, "show_state": False,
+        "visibility": [{"condition": "numeric_state", "entity": S + "watch_list_deals", "above": n - 0.5}],
+        "tap_action": {"action": "perform-action", "perform_action": "grocery_saver.add_item", "haptic": "success",
+                       "data": {"item": f"[[[ const d = {d}; return d.item; ]]]",
+                                "store": f"[[[ const d = {d}; return d.store; ]]]",
+                                "product_id": f"[[[ const d = {d}; return String(d.product_id); ]]]"}},
+        "custom_fields": {
+            "img": f"""[[[ const d = {d}; return d.image ? '<img src="' + d.image + '" style="width:56px;height:56px;object-fit:contain;background:#fff;border-radius:12px;display:block">' : ''; ]]]""",
+            "title": f"[[[ const d = {d}; return d.item || ''; ]]]",
+            "meta": f"""[[[ const d = {d}; const n = {{woolworths:'Woolworths',coles:'Coles',aldi:'Aldi'}}[d.store] || d.store;
+              const c = ({COLOURS_JS})[n] || 'inherit';
+              const icon = d.verdict === 'great' ? '<ha-icon icon="mdi:fire" style="--mdc-icon-size:13px;color:#e8590c"></ha-icon> ' : '<ha-icon icon="mdi:check-decagram" style="--mdc-icon-size:13px;color:#2f9e44"></ha-icon> ';
+              return '<span style="color:' + c + ';font-weight:600">' + n + '</span><br>' + icon + (d.reason || ''); ]]]""",
+            "price": f"[[[ const d = {d}; return '$' + Number(d.price || 0).toFixed(2); ]]]",
+            "was": f"[[[ const d = {d}; return d.usual ? 'usually $' + Number(d.usual).toFixed(2) : ''; ]]]",
+            "add": '<ha-icon icon="mdi:cart-plus"></ha-icon>',
+        },
+        "styles": {
+            "card": [{"padding": "12px 14px"}, {"border-radius": "14px"}, {"border": "1px solid var(--divider-color)"}, {"box-shadow": "none"},
+                     {"background": "linear-gradient(90deg, rgba(232,89,12,0.08), transparent 60%)"}],
+            "grid": [{"grid-template-areas": '"img title price add" "img meta was add"'},
+                     {"grid-template-columns": "56px 1fr auto 30px"}, {"column-gap": "12px"}, {"row-gap": "2px"}, {"text-align": "left"}],
+            "custom_fields": {
+                "img": [{"align-self": "center"}],
+                "title": [{"font-weight": "600"}, {"font-size": "14px"}, {"justify-self": "start"}, {"white-space": "normal"}],
+                "meta": [{"font-size": "12px"}, {"color": "var(--secondary-text-color)"}, {"justify-self": "start"}, {"white-space": "normal"}],
+                "price": [{"font-weight": "700"}, {"font-size": "16px"}, {"justify-self": "end"}, {"color": "var(--success-color, #2f9e44)"}],
+                "was": [{"font-size": "11px"}, {"color": "var(--secondary-text-color)"}, {"justify-self": "end"}, {"white-space": "nowrap"}],
+                "add": [{"color": "var(--primary-color)"}, {"align-self": "center"}, {"--mdc-icon-size": "24px"}],
+            },
+        },
+    }
+
+
+watch_note = {
+    "type": "markdown", "text_only": True,
+    "content": """{% set w = 'sensor.grocery_saver_watch_list_deals' %}{% set a = states[w].attributes if states[w] else {} %}<small>{% if (a.watching or 0) == 0 %}Add the things you buy regularly to your watch list below, or tap "Watch my shopping list". They're priced quietly every night at 3:17 am.{% elif a.running %}<ha-icon icon="mdi:loading"></ha-icon> Checking {{ a.watching }} items…{% else %}{{ states(w) }} genuine deal{{ 's' if states(w)|int(0) != 1 }} among {{ a.watching }} watched items{% if a.last_run %} · checked {{ relative_time(as_datetime(a.last_run)) }} ago{% endif %}. Tap a deal to add it to your list.{% endif %}{% if a.pending %}<br><ha-icon icon="mdi:timer-sand"></ha-icon> On special, still learning the usual price: {{ a.pending | join(', ') }}{% endif %}{% for f in (a.fake or [])[:5] %}<br><ha-icon icon="mdi:alert-outline" style="color:#e67700"></ha-icon> {{ f.item }} at {{ {'woolworths':'Woolworths','coles':'Coles','aldi':'Aldi'}.get(f.store, f.store) }}: {{ f.reason }}{% endfor %}</small>""",
+}
+
+
+def pill(icon, name, action, data=None):
+    return {
+        "type": "custom:button-card", "icon": icon, "name": name, "layout": "icon_name",
+        "tap_action": {"action": "perform-action", "perform_action": action, "haptic": "light", **({"data": data} if data else {})},
+        "styles": {"card": [{"padding": "10px 14px"}, {"border-radius": "999px"}, {"border": "1px solid var(--divider-color)"}, {"box-shadow": "none"}],
+                   "icon": [{"width": "18px"}], "name": [{"font-size": "13px"}, {"justify-self": "start"}]},
     }
 
 
@@ -242,7 +298,7 @@ specials = {
 
 search_status = {
     "type": "markdown", "text_only": True,
-    "content": """{% set s = 'sensor.grocery_saver_search_results' %}{% set st = state_attr(s,'status') %}{% if st == 'searching' %}<ha-icon icon="mdi:loading"></ha-icon> Searching for <b>{{ state_attr(s,'query') }}</b>…{% elif st == 'done' and states(s)|int(0) == 0 %}No matches for <b>{{ state_attr(s,'query') }}</b>. Try fewer words.{% elif st == 'done' %}<small>{{ states(s) }} results, cheapest first. Tap to add · hold to add 2</small>{% endif %}{% for e in state_attr(s,'errors') or [] %}<br><small><ha-icon icon="mdi:alert-circle-outline"></ha-icon> {{ e }}</small>{% endfor %}""",
+    "content": """{% set s = 'sensor.grocery_saver_search_results' %}{% set st = state_attr(s,'status') %}{% if st == 'searching' %}<ha-icon icon="mdi:loading"></ha-icon> Searching for <b>{{ state_attr(s,'query') }}</b>…{% elif st == 'done' and states(s)|int(0) == 0 %}No matches for <b>{{ state_attr(s,'query') }}</b>. Try fewer words.{% elif st == 'done' %}<small>{{ states(s) }} results, cheapest first. Tap: add to list · double-tap: add 2 · hold: watch price</small>{% endif %}{% for e in state_attr(s,'errors') or [] %}<br><small><ha-icon icon="mdi:alert-circle-outline"></ha-icon> {{ e }}</small>{% endfor %}""",
 }
 
 status_note = {
@@ -250,7 +306,7 @@ status_note = {
     "content": """{% set ns = namespace(bad=[]) %}{% for k in ['woolworths','coles','aldi'] %}{% set e = 'sensor.grocery_saver_' ~ k ~ '_total' %}{% if state_attr(e,'working') == false %}{% set ns.bad = ns.bad + [state_attr(e,'store')] %}{% endif %}{% endfor %}<small>{% if ns.bad %}<ha-icon icon="mdi:alert-circle-outline"></ha-icon> {{ ns.bad | join(', ') }} not reachable right now; showing last known prices. {% endif %}Online prices for each store's default location. Checked {{ relative_time(states.sensor.grocery_saver_cheapest_split_total.last_updated) }} ago.</small>""",
 }
 
-refresh_chip = {
+_unused_refresh_chip = {
     "type": "custom:button-card", "icon": "mdi:refresh", "name": "Refresh prices",
     "tap_action": {"action": "perform-action", "perform_action": "grocery_saver.refresh", "haptic": "light"},
     "layout": "icon_name",
@@ -264,7 +320,7 @@ view = {
         {"type": "grid", "cards": [
             hero,
             {"type": "grid", "columns": 3, "square": False, "cards": [store_card(*s) for s in STORES]},
-            refresh_chip,
+            pill("mdi:refresh", "Refresh prices", "grocery_saver.refresh"),
             status_note,
         ]},
         {"type": "grid", "cards": [
@@ -281,6 +337,19 @@ view = {
              "card_mod": {"style": f"ha-card {{ {CARD_BASE} }}"}},
             {"type": "markdown", "text_only": True,
              "content": "<small>Write quantities like \"2 x Milk 2L\" and include brand or size for better matches. Items added from search stay locked to that product; the other stores find their cheapest equivalent.</small>"},
+        ]},
+        {"type": "grid", "cards": [
+            {"type": "heading", "heading": "Deals on your regulars", "icon": "mdi:tag-heart-outline"},
+            watch_note,
+            *[deal_row(n) for n in range(1, 9)],
+            {"type": "grid", "columns": 2, "square": False, "cards": [
+                pill("mdi:playlist-plus", "Watch my shopping list", "grocery_saver.watch_from_list"),
+                pill("mdi:refresh", "Check now", "grocery_saver.refresh_watch"),
+            ]},
+            {"type": "todo-list", "entity": "todo.grocery_saver_watch_list", "hide_completed": True,
+             "card_mod": {"style": f"ha-card {{ {CARD_BASE} }}"}},
+            {"type": "markdown", "text_only": True,
+             "content": "<small>Tick an item to stop watching it. Each item shows its cheapest store and price from the last check.</small>"},
         ]},
         {"type": "grid", "cards": [{"type": "heading", "heading": "Where to buy", "icon": "mdi:store-marker-outline"}, where_to_buy]},
         {"type": "grid", "cards": [{"type": "heading", "heading": "Specials check", "icon": "mdi:tag-check-outline"}, specials]},

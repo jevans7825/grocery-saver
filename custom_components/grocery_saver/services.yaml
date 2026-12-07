@@ -26,3 +26,29 @@ add_search_result:
         number:
           min: 1
           max: 99
+    target:
+      default: list
+      selector:
+        select:
+          options: [list, watch]
+add_item:
+  fields:
+    item:
+      required: true
+      selector:
+        text:
+    qty:
+      default: 1
+      selector:
+        number:
+          min: 1
+          max: 99
+    store:
+      selector:
+        select:
+          options: [woolworths, coles, aldi]
+    product_id:
+      selector:
+        text:
+watch_from_list:
+refresh_watch:

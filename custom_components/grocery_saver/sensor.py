@@ -14,10 +14,10 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .compare import STORE_NAMES, list_name_for
-from .const import DOMAIN
+from .const import DOMAIN, device_info
 from .coordinator import GrocerySaverCoordinator
 
-BIG_ATTRS = frozenset({"split_by_store", "rows", "specials", "fake_specials", "unpriced", "results"})
+BIG_ATTRS = frozenset({"split_by_store", "rows", "specials", "fake_specials", "unpriced", "results", "deals", "fake", "pending"})
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -102,6 +102,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_e
     descs = COMMON + [_store_desc(s) for s in coordinator.stores]
     entities: list[SensorEntity] = [GrocerySaverSensor(coordinator, entry, d) for d in descs]
     entities.append(SearchResultsSensor(coordinator, entry))
+    entities.append(WatchDealsSensor(coordinator, entry))
     async_add_entities(entities)
 
 
@@ -121,12 +122,7 @@ class GrocerySaverSensor(CoordinatorEntity[GrocerySaverCoordinator], SensorEntit
         elif desc.key == "items":
             self._attr_state_class = SensorStateClass.MEASUREMENT
             self._attr_native_unit_of_measurement = "items"
-        self._attr_device_info = DeviceInfo(
-            identifiers={(DOMAIN, entry.entry_id)},
-            name="Grocery Saver",
-            manufacturer="Grocery Saver",
-            entry_type=DeviceEntryType.SERVICE,
-        )
+        self._attr_device_info = device_info(entry.entry_id)
 
     @property
     def native_value(self) -> Any:
@@ -152,7 +148,7 @@ class SearchResultsSensor(CoordinatorEntity[GrocerySaverCoordinator], SensorEnti
     def __init__(self, coordinator: GrocerySaverCoordinator, entry: ConfigEntry) -> None:
         super().__init__(coordinator)
         self._attr_unique_id = f"{entry.entry_id}_search_results"
-        self._attr_device_info = DeviceInfo(identifiers={(DOMAIN, entry.entry_id)})
+        self._attr_device_info = device_info(entry.entry_id)
 
     @property
     def available(self) -> bool:
@@ -186,4 +182,43 @@ class SearchResultsSensor(CoordinatorEntity[GrocerySaverCoordinator], SensorEnti
                 }
                 for i, p in enumerate(c.search_results)
             ],
+        }
+
+
+class WatchDealsSensor(CoordinatorEntity[GrocerySaverCoordinator], SensorEntity):
+    """Genuine deals on the watch list right now."""
+
+    _attr_has_entity_name = True
+    _attr_name = "Watch list deals"
+    _attr_icon = "mdi:tag-heart-outline"
+    _attr_native_unit_of_measurement = "deals"
+    _unrecorded_attributes = BIG_ATTRS
+
+    def __init__(self, coordinator: GrocerySaverCoordinator, entry: ConfigEntry) -> None:
+        super().__init__(coordinator)
+        self._attr_unique_id = f"{entry.entry_id}_watch_deals"
+        self._attr_device_info = device_info(entry.entry_id)
+
+    async def async_added_to_hass(self) -> None:
+        await super().async_added_to_hass()
+        self.async_on_remove(self.coordinator.add_watch_listener(self.async_write_ha_state))
+
+    @property
+    def available(self) -> bool:
+        return True
+
+    @property
+    def native_value(self) -> int:
+        return len(self.coordinator.watch_result.get("deals", []))
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        r = self.coordinator.watch_result
+        return {
+            "watching": len(self.coordinator.watch),
+            "last_run": r.get("last_run"),
+            "running": self.coordinator.watch_running,
+            "deals": r.get("deals", []),
+            "fake": r.get("fake", []),
+            "pending": r.get("pending", []),
         }

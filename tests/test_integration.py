@@ -114,3 +114,44 @@ async def test_search_and_add(hass):
         assert coord._pins == {"2 x arnott's tim tams original 200g": {"woolworths": "4"}}
         assert hass.states.get("text.grocery_saver_product_search").state == "tim tam"
     await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_watch_list(hass):
+    sl = MockConfigEntry(domain="shopping_list"); sl.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(sl.entry_id)
+    await hass.services.async_call("shopping_list", "complete_all", {}, blocking=True)
+    await hass.services.async_call("shopping_list", "clear_completed_items", {}, blocking=True)
+    await hass.services.async_call("todo", "add_item", {"entity_id": "todo.shopping_list", "item": "2 x Tim Tams"}, blocking=True)
+    entry = MockConfigEntry(domain="grocery_saver", data={"todo_entity": "todo.shopping_list",
+        "stores": ["woolworths", "coles", "aldi"], "cache_hours": 12, "update_minutes": 60})
+    entry.add_to_hass(hass)
+    with patch("custom_components.grocery_saver.stores.StoreClient.search", fake_search):
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        await hass.async_block_till_done(wait_background_tasks=True)
+        assert hass.states.get("todo.grocery_saver_watch_list").state == "0"
+        await hass.services.async_call("todo", "add_item", {"entity_id": "todo.grocery_saver_watch_list", "item": "Milk 2L"}, blocking=True)
+        out = await hass.services.async_call("grocery_saver", "watch_from_list", {}, blocking=True, return_response=True)
+        assert out == {"added": 1}
+        await hass.async_block_till_done(wait_background_tasks=True)
+        await hass.services.async_call("grocery_saver", "refresh_watch", {}, blocking=True)
+        await hass.async_block_till_done()
+        assert hass.states.get("todo.grocery_saver_watch_list").state == "2"
+        items = await hass.services.async_call("todo", "get_items", {"entity_id": "todo.grocery_saver_watch_list"}, blocking=True, return_response=True)
+        got = {i["summary"]: i.get("description") for i in items["todo.grocery_saver_watch_list"]["items"]}
+        assert got == {"Milk 2L": "Aldi $3.39", "Tim Tams": "Woolworths $3.00"}, got
+        deals = hass.states.get("sensor.grocery_saver_watch_list_deals")
+        assert deals.state == "0" and deals.attributes["watching"] == 2 and deals.attributes["last_run"]
+        assert deals.attributes["pending"] == ["Tim Tams"]  # on special but no history yet
+        # tick = stop watching
+        uid = items["todo.grocery_saver_watch_list"]["items"][0]["uid"]
+        await hass.services.async_call("todo", "update_item", {"entity_id": "todo.grocery_saver_watch_list", "item": uid, "status": "completed"}, blocking=True)
+        assert hass.states.get("todo.grocery_saver_watch_list").state == "1"
+        # search result to watch list
+        await hass.services.async_call("grocery_saver", "search", {"query": "tim tam"}, blocking=True)
+        await hass.services.async_call("grocery_saver", "add_search_result", {"index": 1, "target": "watch"}, blocking=True)
+        await hass.async_block_till_done(wait_background_tasks=True)
+        assert hass.states.get("todo.grocery_saver_watch_list").state == "2"
+        # add_item with pin
+        out = await hass.services.async_call("grocery_saver", "add_item", {"item": "Tim Tam Original 200g", "store": "coles", "product_id": "5"}, blocking=True, return_response=True)
+        assert out == {"added": "Tim Tam Original 200g"}
+    await hass.config_entries.async_unload(entry.entry_id)

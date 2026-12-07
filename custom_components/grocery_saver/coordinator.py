@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import uuid
 from datetime import timedelta
 import logging
 import time
@@ -82,6 +83,11 @@ class GrocerySaverCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._pins: dict[str, dict[str, str]] = {}
         # history["store:id"] = {"name", "first", "last", "points": [[date, price, was], ...]}
         self._history: dict[str, Any] = {}
+        # Watch list: regular items priced quietly overnight
+        self.watch: list[dict[str, str]] = []  # {"uid", "summary"}
+        self.watch_result: dict[str, Any] = {}
+        self.watch_running = False
+        self._watch_listeners: list[Any] = []
         # Product search (separate from the shopping list pricing)
         self.search_query: str = ""
         self.search_results: list[Product] = []
@@ -131,25 +137,147 @@ class GrocerySaverCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self.async_update_listeners()
         return self.search_results
 
-    async def async_add_search_result(self, index: int, qty: int = 1) -> str:
-        """Add search result number `index` (0-based) to the shopping list."""
-        if not 0 <= index < len(self.search_results):
-            raise ValueError(f"No search result {index + 1}")
-        product = self.search_results[index]
-        summary = list_name_for(product)
+    def _pin(self, summary: str, store: str | None, product_id: str | None) -> None:
+        if store and product_id:
+            self._pins.setdefault(summary.lower(), {})[store] = str(product_id)
+
+    async def async_add_item(
+        self, item: str, qty: int = 1, store: str | None = None, product_id: str | None = None
+    ) -> str:
+        """Add an item to the shopping list, optionally locked to one store's product."""
+        summary = item.strip()
         if qty > 1:
             summary = f"{qty} x {summary}"
-        # Remember the exact product for that store. Kept here, not in the item's
-        # description, because HA's built-in shopping list has no descriptions.
-        self._pins.setdefault(summary.lower(), {})[product.store] = product.product_id
+        # Remember the exact product. Kept here, not in the item's description,
+        # because HA's built-in shopping list has no descriptions.
+        self._pin(summary, store, product_id)
         self._save()
         await self.hass.services.async_call(
             "todo", "add_item", {"entity_id": self.todo_entity, "item": summary}, blocking=True
         )
         return summary
 
+    async def async_add_search_result(self, index: int, qty: int = 1, target: str = "list") -> str:
+        """Add search result number `index` (0-based) to the shopping list or watch list."""
+        if not 0 <= index < len(self.search_results):
+            raise ValueError(f"No search result {index + 1}")
+        product = self.search_results[index]
+        name = list_name_for(product)
+        if target == "watch":
+            self.watch_add(name, product.store, product.product_id)
+            return name
+        return await self.async_add_item(name, qty, product.store, product.product_id)
+
+    # ---------------- watch list ----------------
+
+    def add_watch_listener(self, cb) -> Any:
+        self._watch_listeners.append(cb)
+        return lambda: self._watch_listeners.remove(cb)
+
+    def _watch_changed(self) -> None:
+        for cb in list(self._watch_listeners):
+            cb()
+        self._save()
+
+    def watch_add(self, summary: str, store: str | None = None, product_id: str | None = None) -> bool:
+        summary = parse_item(summary).query  # quantities don't matter on a watch list
+        if not summary or any(w["summary"].lower() == summary.lower() for w in self.watch):
+            self._pin(summary, store, product_id)
+            return False
+        self.watch.append({"uid": uuid.uuid4().hex, "summary": summary})
+        self._pin(summary, store, product_id)
+        self._watch_changed()
+        # Price the new item soon, without waiting for the night run.
+        self.hass.async_create_task(self.async_price_watch(only=[summary.lower()]))
+        return True
+
+    def watch_remove(self, uids: list[str]) -> None:
+        self.watch = [w for w in self.watch if w["uid"] not in uids]
+        self.watch_result["rows"] = [
+            r for r in self.watch_result.get("rows", []) if r["item"].lower() in {w["summary"].lower() for w in self.watch}
+        ]
+        self._recount_watch()
+        self._watch_changed()
+
+    def watch_rename(self, uid: str, summary: str) -> None:
+        for w in self.watch:
+            if w["uid"] == uid and summary.strip():
+                w["summary"] = summary.strip()
+        self._watch_changed()
+        self.hass.async_create_task(self.async_price_watch(only=[summary.strip().lower()]))
+
+    async def async_watch_from_list(self) -> int:
+        items = await self._read_list()
+        added = 0
+        for it in items:
+            pins = self._pins.get(it.raw.lower(), {})
+            store, pid = next(iter(pins.items()), (None, None))
+            if self.watch_add(it.query, store, pid):
+                added += 1
+        return added
+
+    def _recount_watch(self) -> None:
+        rows = self.watch_result.get("rows", [])
+        self.watch_result["deals"] = sorted(
+            [r["deal"] for r in rows if r.get("deal")], key=lambda d: (d["verdict"] != "great", -d.get("saving", 0))
+        )
+        self.watch_result["fake"] = [f for r in rows for f in r.get("fake", [])]
+        self.watch_result["pending"] = [r["item"] for r in rows if r.get("pending")]
+
+    async def async_price_watch(self, only: list[str] | None = None) -> None:
+        """Price the watch list (or just `only` items) and work out genuine deals."""
+        if self.watch_running and only is None:
+            return
+        if only is None:
+            self.watch_running = True
+        try:
+            todo = [w for w in self.watch if only is None or w["summary"].lower() in only]
+            fails = {s: 0 for s in self.stores}
+            today = dt_util.now().date().isoformat()
+            rows = {r["item"].lower(): r for r in self.watch_result.get("rows", [])}
+            for w in todo:
+                item = parse_item(w["summary"])
+                for store, pid in self._pins.get(w["summary"].lower(), {}).items():
+                    item.pins.setdefault(store, pid)
+                found = await asyncio.gather(*(self._products(s, item.query, fails) for s in self.stores))
+                row: dict[str, Any] = {"item": item.query, "prices": {}, "fake": []}
+                best = None
+                for store, products in zip(self.stores, found):
+                    p = pick_product(item, products or [], store)
+                    if p is None:
+                        continue
+                    record_price(self._history, p, today)
+                    v = price_verdict(self._history, p, today)
+                    entry = {"store": store, "name": p.name, "price": p.price, "was": p.was_price, "unit": p.unit_price,
+                             "special": p.on_special, "url": p.url, "image": p.image, "product_id": p.product_id,
+                             **{k: v[k] for k in ("verdict", "usual", "low", "reason") if k in v}}
+                    row["prices"][store] = entry
+                    if best is None or p.price < best["price"]:
+                        best = entry
+                    if v.get("verdict") == "not_a_deal":
+                        row["fake"].append({"item": item.query, **entry})
+                    if p.on_special and v.get("verdict") == "new":
+                        row["pending"] = True
+                good = [e for e in row["prices"].values() if e.get("verdict") in ("great", "good")]
+                if good:
+                    d = min(good, key=lambda e: e["price"])
+                    row["deal"] = {"item": item.query, **d, "saving": round((d.get("usual") or d["price"]) - d["price"], 2)}
+                row["best"] = best
+                rows[item.query.lower()] = row
+            watched = {w["summary"].lower() for w in self.watch}
+            self.watch_result["rows"] = [r for k, r in rows.items() if k in watched]
+            if only is None:
+                self.watch_result["last_run"] = dt_util.now().isoformat()
+            self._recount_watch()
+        finally:
+            if only is None:
+                self.watch_running = False
+        self._watch_changed()
+        self.async_update_listeners()
+
     def _save(self) -> None:
-        self._store.async_delay_save(lambda: {**self._cache, "_pins": self._pins, "_history": self._history}, 30)
+        self._store.async_delay_save(lambda: {**self._cache, "_pins": self._pins, "_history": self._history,
+                     "_watch": self.watch, "_watch_result": self.watch_result}, 30)
 
     async def async_load(self) -> None:
         saved = await self._store.async_load() or {}
@@ -157,6 +285,8 @@ class GrocerySaverCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             self._cache[s] = saved.get(s, {})
         self._pins = saved.get("_pins", {})
         self._history = saved.get("_history", {})
+        self.watch = saved.get("_watch", [])
+        self.watch_result = saved.get("_watch_result", {})
 
     @callback
     def async_start_listening(self) -> None:
@@ -198,7 +328,8 @@ class GrocerySaverCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 item.pins.setdefault(store, pid)
             items.append(item)
         # Forget pins for items no longer on the list
-        self._pins = {k: v for k, v in self._pins.items() if k in seen}
+        keep = seen | {w["summary"].lower() for w in self.watch}
+        self._pins = {k: v for k, v in self._pins.items() if k in keep}
         return items
 
     async def _products(self, store: str, query: str, fails: dict[str, int]) -> list[Product] | None:

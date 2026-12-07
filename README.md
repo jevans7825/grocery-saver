@@ -12,6 +12,7 @@ cheapest split across stores, and which items are on special.
 * Quantities: `2 x Milk 2L`, `Milk 2L x2` or `Milk 2L (2)`.
 * Search for a product on the dashboard (or `grocery_saver.search`) and tap a result to add it; it stays locked to that exact product at that store (`grocery_saver.add_search_result`). On lists that support descriptions you can also lock products by writing `coles=439693`, `woolworths=888137` or `aldi=398689` in the description.
 * **Specials check:** every price seen is remembered (change points, ~200 days). A special is only called a real deal if it's below the price the product usually sits at over the last 90 days (🔥 lowest in 90 days, ✅ below usual). Specials at the usual price, or with a "was" price never actually seen, are flagged ⚠️. Needs ~3 weeks of history per product before judging.
+* **Watch list** (`todo.grocery_saver_watch_list`): the things you buy regularly. Priced every night at 3:17 am, so price history builds and `sensor.grocery_saver_watch_list_deals` lists genuine deals on your regulars. Services `watch_from_list`, `refresh_watch`, `add_item` (with optional `store` + `product_id` lock); `add_search_result` takes `target: watch`.
 * Prices are cached for 12 hours per item (configurable), so only new items hit the stores.
 
 ## Entities

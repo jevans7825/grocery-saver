@@ -9,11 +9,12 @@ from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant, ServiceCall, ServiceResponse, SupportsResponse
 from homeassistant.exceptions import ServiceValidationError
 import homeassistant.helpers.config_validation as cv
+from homeassistant.helpers.event import async_track_time_change
 
 from .const import DOMAIN, SERVICE_ADD_RESULT, SERVICE_REFRESH, SERVICE_SEARCH
 from .coordinator import GrocerySaverCoordinator
 
-PLATFORMS = [Platform.SENSOR, Platform.TEXT]
+PLATFORMS = [Platform.SENSOR, Platform.TEXT, Platform.TODO]
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 
 
@@ -44,7 +45,9 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
 
     async def _add(call: ServiceCall) -> ServiceResponse:
         try:
-            added = await _coordinators()[0].async_add_search_result(call.data["index"] - 1, call.data["qty"])
+            added = await _coordinators()[0].async_add_search_result(
+                call.data["index"] - 1, call.data["qty"], call.data["target"]
+            )
         except ValueError as err:
             raise ServiceValidationError(str(err)) from err
         return {"added": added}
@@ -57,9 +60,34 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
     hass.services.async_register(
         DOMAIN, SERVICE_ADD_RESULT, _add,
         schema=vol.Schema({vol.Required("index"): vol.All(vol.Coerce(int), vol.Range(min=1)),
-                           vol.Optional("qty", default=1): vol.All(vol.Coerce(int), vol.Range(min=1, max=99))}),
+                           vol.Optional("qty", default=1): vol.All(vol.Coerce(int), vol.Range(min=1, max=99)),
+                           vol.Optional("target", default="list"): vol.In(["list", "watch"])}),
         supports_response=SupportsResponse.OPTIONAL,
     )
+
+    async def _add_item(call: ServiceCall) -> ServiceResponse:
+        added = await _coordinators()[0].async_add_item(
+            call.data["item"], call.data["qty"], call.data.get("store"), call.data.get("product_id")
+        )
+        return {"added": added}
+
+    async def _watch_from_list(call: ServiceCall) -> ServiceResponse:
+        return {"added": await _coordinators()[0].async_watch_from_list()}
+
+    async def _refresh_watch(call: ServiceCall) -> None:
+        await _coordinators()[0].async_price_watch()
+
+    hass.services.async_register(
+        DOMAIN, "add_item", _add_item,
+        schema=vol.Schema({vol.Required("item"): cv.string,
+                           vol.Optional("qty", default=1): vol.All(vol.Coerce(int), vol.Range(min=1, max=99)),
+                           vol.Optional("store"): vol.In(["woolworths", "coles", "aldi"]),
+                           vol.Optional("product_id"): cv.string}),
+        supports_response=SupportsResponse.OPTIONAL,
+    )
+    hass.services.async_register(DOMAIN, "watch_from_list", _watch_from_list,
+                                 supports_response=SupportsResponse.OPTIONAL)
+    hass.services.async_register(DOMAIN, "refresh_watch", _refresh_watch)
     return True
 
 
@@ -74,6 +102,14 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     # Pricing a long list for the first time takes minutes (stores are paced),
     # so don't hold up Home Assistant's startup for it.
     entry.async_create_background_task(hass, coordinator.async_refresh(), f"{DOMAIN} first refresh")
+
+    # Watch list is priced every night at 3:17, gently, while nobody is shopping.
+    async def _nightly(now) -> None:
+        await coordinator.async_price_watch()
+
+    entry.async_on_unload(async_track_time_change(hass, _nightly, hour=3, minute=17, second=0))
+    if coordinator.watch and not coordinator.watch_result.get("last_run"):
+        entry.async_create_background_task(hass, coordinator.async_price_watch(), f"{DOMAIN} first watch run")
     return True
 
 

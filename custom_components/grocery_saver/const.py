@@ -16,3 +16,12 @@ STORAGE_VERSION = 1
 SERVICE_REFRESH = "refresh"
 SERVICE_SEARCH = "search"
 SERVICE_ADD_RESULT = "add_search_result"
+
+
+def device_info(entry_id: str):
+    from homeassistant.helpers.device_registry import DeviceEntryType, DeviceInfo
+
+    return DeviceInfo(
+        identifiers={(DOMAIN, entry_id)}, name="Grocery Saver",
+        manufacturer="Grocery Saver", entry_type=DeviceEntryType.SERVICE,
+    )
