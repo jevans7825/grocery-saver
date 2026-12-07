@@ -1,0 +1,123 @@
+# Grocery Saver dashboard view (sections). Needs: Mushroom, card-mod.
+title: Groceries
+path: groceries
+icon: mdi:cart-percent
+type: sections
+max_columns: 3
+sections:
+  - type: grid
+    cards:
+      - type: markdown
+        card_mod:
+          style: |
+            ha-card { border-radius: 20px; padding: 4px 6px; }
+        content: |
+          {% set s = 'sensor.grocery_saver_cheapest_split_total' %}
+          {% set n = state_attr(s,'items_total') | int(0) %}
+          {% set used = state_attr(s,'stores_used') or [] %}
+          {% set best = states('sensor.grocery_saver_best_single_store') %}
+          {% set bt = state_attr('sensor.grocery_saver_best_single_store','total') %}
+          {% set bp = state_attr('sensor.grocery_saver_best_single_store','priced') | int(0) %}
+          <font color="grey">CHEAPEST SPLIT · {{ used | count }} STORE{{ 'S' if used|count != 1 }}</font>
+
+          # ${{ '%.2f' | format(states(s) | float(0)) }}
+
+          {% if best not in ['unknown','unavailable','None'] %}
+          {{ best }} alone covers {{ bp }} of {{ n }} for **${{ '%.2f' | format(bt | float(0)) }}**.
+          {% endif %}
+          {% set sv = states('sensor.grocery_saver_savings_from_splitting') | float(0) %}
+          {% if sv > 0 %}🐷 Splitting saves **${{ '%.2f' | format(sv) }}** on those items.{% endif %}
+          {% set un = state_attr(s,'unpriced') or [] %}
+          {% if un %}<br><font color="grey">Not found: {{ un | join(', ') }}</font>{% endif %}
+      - type: horizontal-stack
+        cards:
+          - &store
+            type: custom:mushroom-template-card
+            entity: sensor.grocery_saver_woolworths_total
+            primary: "${{ '%.2f' | format(states(entity) | float(0)) }}"
+            secondary: >-
+              {{ state_attr(entity,'priced') }}/{{ state_attr(entity,'items_total') }} priced{% if state_attr(entity,'working') == false %} ⚠️{% endif %}
+            icon: mdi:cart
+            icon_color: green
+            layout: vertical
+            tap_action: {action: more-info}
+            card_mod:
+              style: |
+                ha-card {
+                  {% if states('sensor.grocery_saver_best_single_store') == state_attr(config.entity,'store') %}
+                  border: 2px solid rgb(var(--rgb-green)); {% endif %}
+                }
+          - <<: *store
+            entity: sensor.grocery_saver_coles_total
+            icon_color: red
+          - <<: *store
+            entity: sensor.grocery_saver_aldi_total
+            icon_color: blue
+      - type: custom:mushroom-chips-card
+        alignment: center
+        chips:
+          - type: action
+            icon: mdi:refresh
+            tap_action:
+              action: perform-action
+              perform_action: grocery_saver.refresh
+          - type: template
+            icon: mdi:sale
+            icon_color: orange
+            content: "{{ (state_attr('sensor.grocery_saver_items_to_buy','specials') or []) | count }} on special"
+          - type: template
+            icon: mdi:clock-outline
+            content: "Checked {{ relative_time(states.sensor.grocery_saver_cheapest_split_total.last_updated) }} ago"
+  - type: grid
+    cards:
+      - type: heading
+        heading: Shopping list
+        icon: mdi:format-list-checks
+      - type: todo-list
+        entity: todo.shopping_list
+        hide_completed: true
+      - type: markdown
+        content: |
+          <font color="grey">Tip: write "2 x Milk 2L" for quantities, and be specific (brand, size) for better matches.
+          To lock an exact product, put e.g. <code>coles=439693 woolworths=888137</code> in the item's description.</font>
+  - type: grid
+    cards:
+      - type: heading
+        heading: Where to buy each item
+        icon: mdi:store-marker
+      - type: markdown
+        content: |
+          {% set by = state_attr('sensor.grocery_saver_cheapest_split_total','split_by_store') or {} %}
+          {% set icons = {'Woolworths':'🟢','Coles':'🔴','Aldi':'🔵'} %}
+          {% for store, items in by.items() %}
+          ### {{ icons.get(store,'🛒') }} {{ store }} · ${{ '%.2f' | format(items | sum(attribute='line')) }} ({{ items|count }})
+
+          {% for i in items | sort(attribute='item') %}
+          - {{ i.qty ~ ' × ' if i.qty > 1 }}[{{ i.item }}]({{ i.url }}) **${{ '%.2f' | format(i.line) }}**{{ ' 🏷️' if i.special }}<br><font color="grey" size="2">{{ i.name }}</font>
+          {% endfor %}
+          {% else %}
+          Add items to the shopping list to see where they're cheapest.
+          {% endfor %}
+  - type: grid
+    column_span: 3
+    cards:
+      - type: heading
+        heading: Price comparison
+        icon: mdi:compare-horizontal
+      - type: markdown
+        content: |
+          {% set rows = state_attr('sensor.grocery_saver_items_to_buy','rows') or [] %}
+          {% set stores = [('woolworths','Woolies'),('coles','Coles'),('aldi','Aldi')] %}
+          | Item | {% for k,n in stores %}{{ n }} | {% endfor %}Save |
+          |:--|{% for k,n in stores %}--:|{% endfor %}--:|
+          {% for r in rows | sort(attribute='save', reverse=true) -%}
+          | {{ r.qty ~ '× ' if r.qty > 1 }}{{ r.item }} |{% for k,n in stores %}{% set p = r.prices.get(k) %} {% if p %}{% if r.cheapest == k %}**${{ '%.2f' | format(p.line) }}**{% else %}${{ '%.2f' | format(p.line) }}{% endif %}{{ '🏷️' if p.special }}{% else %}–{% endif %} |{% endfor %} {{ '$%.2f' | format(r.save) if r.save > 0 else '' }} |
+          {% endfor %}
+      - type: markdown
+        content: |
+          {% set ns = namespace(bad=[]) %}
+          {% for k in ['woolworths','coles','aldi'] %}
+          {% set e = 'sensor.grocery_saver_' ~ k ~ '_total' %}
+          {% if state_attr(e,'working') == false %}{% set ns.bad = ns.bad + [state_attr(e,'store') ~ ': ' ~ state_attr(e,'error')] %}{% endif %}
+          {% endfor %}
+          {% if ns.bad %}⚠️ Couldn't reach {{ ns.bad | join('; ') }}. Showing the last prices found.{% else %}<font color="grey">Prices from each store's website for the default store location. Online prices can differ a little from your local store.</font>{% endif %}

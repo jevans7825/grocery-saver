@@ -1,0 +1,12 @@
+{
+  "domain": "grocery_saver",
+  "name": "Grocery Saver",
+  "codeowners": ["@jevans7825"],
+  "config_flow": true,
+  "dependencies": ["todo"],
+  "documentation": "https://github.com/jevans7825/grocery-saver",
+  "iot_class": "cloud_polling",
+  "issue_tracker": "https://github.com/jevans7825/grocery-saver/issues",
+  "requirements": [],
+  "version": "0.1.0"
+}

@@ -1,0 +1,35 @@
+# Grocery Saver
+
+A Home Assistant custom integration that prices your shopping list at
+**Woolworths, Coles and Aldi** and tells you the cheapest single store, the
+cheapest split across stores, and which items are on special.
+
+## How it works
+
+* Reads a to-do list (default `todo.shopping_list`) and re-prices it when the list changes, and every hour.
+* Searches each store's website for every item and picks the cheapest product whose name contains all the words of the item.
+  Be specific for better matches: `Full cream milk 2L`, `Weet-Bix 1.2kg`.
+* Quantities: `2 x Milk 2L`, `Milk 2L x2` or `Milk 2L (2)`.
+* Lock an exact product by putting `coles=439693`, `woolworths=888137` or `aldi=398689` in the item's description
+  (the number is the product id at the end of the store's product URL).
+* Prices are cached for 12 hours per item (configurable), so only new items hit the stores.
+
+## Entities
+
+| Entity | State | Useful attributes |
+|---|---|---|
+| `sensor.grocery_saver_cheapest_split_total` | cheapest total using every store | `stores_used`, `split_by_store`, `unpriced` |
+| `sensor.grocery_saver_<store>_total` | total at that store for the items it has | `priced`, `items_total`, `specials`, `like_for_like_total`, `working`, `error` |
+| `sensor.grocery_saver_best_single_store` | store covering the most items, then cheapest | `total`, `priced` |
+| `sensor.grocery_saver_savings_from_splitting` | saving vs buying everything at the best single store | |
+| `sensor.grocery_saver_items_to_buy` | number of items | `rows` (per-item prices at every store), `specials` |
+
+Service `grocery_saver.refresh` (optional `clear_cache: true`).
+
+A ready-made dashboard view is in [`dashboard/grocery-view.yaml`](dashboard/grocery-view.yaml) (needs Mushroom and card-mod).
+
+## Caveats
+
+The stores have no public API. This uses the same endpoints their websites use, which can change or be blocked
+at any time; a store that fails is flagged (`working: false`) and its last known prices are kept.
+Prices are online prices for the stores' default location. For personal use.

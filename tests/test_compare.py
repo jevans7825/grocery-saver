@@ -1,0 +1,51 @@
+import importlib.util, sys, types, pathlib
+base = pathlib.Path(__file__).resolve().parents[1] / "custom_components" / "grocery_saver"
+pkg = types.ModuleType("gs"); pkg.__path__ = [str(base)]; sys.modules["gs"] = pkg
+def load(name):
+    spec = importlib.util.spec_from_file_location(f"gs.{name}", base / f"{name}.py")
+    m = importlib.util.module_from_spec(spec); sys.modules[f"gs.{name}"] = m; spec.loader.exec_module(m); return m
+c = load("compare")
+P = c.Product
+
+def test_parse():
+    i = c.parse_item("2 x Milk 2L"); assert (i.query, i.qty) == ("Milk 2L", 2)
+    i = c.parse_item("bananas x3"); assert (i.query, i.qty) == ("bananas", 3)
+    i = c.parse_item("Eggs (2)"); assert (i.query, i.qty) == ("Eggs", 2)
+    i = c.parse_item("Tim Tams", "coles=123 woolies: 456"); assert i.pins == {"coles": "123", "woolworths": "456"}
+    i = c.parse_item("Weet-Bix 1.2kg"); assert i.qty == 1
+
+def test_match():
+    assert c.match_score("full cream milk 2l", "Coles Full Cream Milk 2L") == 1
+    assert c.match_score("full cream milk 2L", "FARMDALE Full Cream Milk 2 l") == 1
+    assert c.match_score("bananas", "Cavendish Banana Each") == 1
+    assert c.match_score("milk 2l", "Milk Chocolate 200g") < 1
+
+def test_pick():
+    item = c.parse_item("full cream milk 2l")
+    res = [P("coles","1","a2 Milk Full Cream Milk 2L",7.3), P("coles","2","Coles Full Cream Milk 2L",3.4), P("coles","3","Coles Light Milk 2L",3.4)]
+    assert c.pick_product(item, res, "coles").product_id == "2"
+    item = c.parse_item("full cream milk 2l", "coles=1")
+    assert c.pick_product(item, res, "coles").product_id == "1"
+    assert c.pick_product(c.parse_item("dragonfruit"), res, "coles") is None
+
+def test_basket():
+    items = [c.parse_item("milk"), c.parse_item("2 x bread"), c.parse_item("caviar")]
+    m = {
+      "milk": {"woolworths": P("woolworths","1","milk",3.4), "coles": P("coles","2","milk",3.5), "aldi": P("aldi","3","milk",3.39)},
+      "2 x bread": {"woolworths": P("woolworths","4","bread",4.0, on_special=True, was_price=5.0), "coles": P("coles","5","bread",4.5), "aldi": None},
+      "caviar": {"woolworths": None, "coles": None, "aldi": None},
+    }
+    b = c.build_basket(items, m, ["woolworths","coles","aldi"])
+    assert b["items_priced"] == 2 and b["unpriced"] == ["caviar"]
+    assert b["store_totals"] == {"woolworths": 11.4, "coles": 12.5, "aldi": 3.39}
+    assert b["split_total"] == 11.39
+    assert b["best_single"] == "woolworths"
+    assert b["savings_vs_single"] == 0.01
+    assert b["like_for_like_count"] == 1 and b["like_for_like"]["aldi"] == 3.39
+    assert b["stores_used"] == ["woolworths","aldi"]
+    assert b["specials"][0]["item"] == "bread"
+    assert b["rows"][1]["save"] == 1.0
+
+if __name__ == "__main__":
+    for k, f in list(globals().items()):
+        if k.startswith("test_"): f(); print("ok", k)

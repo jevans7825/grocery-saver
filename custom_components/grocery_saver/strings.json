@@ -1,0 +1,41 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Grocery Saver",
+        "description": "Prices the items on a to-do list at Australian supermarkets.",
+        "data": {
+          "todo_entity": "Shopping list",
+          "stores": "Stores to compare",
+          "cache_hours": "Re-check each item's price after",
+          "update_minutes": "Check the list every"
+        }
+      }
+    },
+    "error": {"no_stores": "Pick at least one store."},
+    "abort": {"already_configured": "That list is already set up."}
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Grocery Saver options",
+        "data": {
+          "todo_entity": "Shopping list",
+          "stores": "Stores to compare",
+          "cache_hours": "Re-check each item's price after",
+          "update_minutes": "Check the list every"
+        }
+      }
+    },
+    "error": {"no_stores": "Pick at least one store."}
+  },
+  "services": {
+    "refresh": {
+      "name": "Refresh prices",
+      "description": "Re-price the shopping list now.",
+      "fields": {
+        "clear_cache": {"name": "Clear cache", "description": "Fetch every price fresh instead of using recent ones."}
+      }
+    }
+  }
+}
