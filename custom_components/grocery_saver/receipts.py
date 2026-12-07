@@ -225,6 +225,8 @@ class ReceiptBook:
         for r in self.receipts:
             if r.get("status") == "comparing":
                 r["status"] = "done"
+            if "bought" not in r and r.get("items"):
+                r["bought"] = [self._bought_name(it) for it in r["items"]]
 
     def _save(self) -> None:
         self._store.async_delay_save(lambda: {"receipts": self.receipts}, 5)
