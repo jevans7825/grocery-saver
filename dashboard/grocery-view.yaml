@@ -16,7 +16,7 @@ sections:
     custom_fields:
       label: '[[[ const u = entity.attributes.stores_used || []; return ''CHEAPEST BASKET · '' + u.length + (u.length === 1 ? '' STORE'' : '' STORES''); ]]]'
       total: '[[[ return ''$'' + Number(entity.state || 0).toFixed(2); ]]]'
-      savings: "[[[\n          const s = Number(states['sensor.grocery_saver_savings_from_splitting'].state || 0);\n          return s > 0 ? '<ha-icon icon=\"mdi:piggy-bank-outline\"></ha-icon> Save $' + s.toFixed(2) + ' by splitting' : '';\n        ]]]"
+      savings: "[[[\n          const s = Number(states['sensor.grocery_saver_savings_from_splitting'].state || 0);\n          return s > 0 ? 'Save $' + s.toFixed(2) + ' by splitting' : '';\n        ]]]"
       sub: "[[[\n          const a = entity.attributes, b = states['sensor.grocery_saver_best_single_store'];\n          if (!a.items_total) return 'Add items to your shopping list to compare prices.';\n          let t = a.items_priced + ' of ' + a.items_total + ' items priced';\n          if (b && b.state && !['unknown','unavailable','None'].includes(b.state))\n            t += ' · ' + b.state + ' alone covers ' + b.attributes.priced + ' for $' + Number(b.attributes.total || 0).toFixed(2);\n          return t;\n        ]]]"
       missing: '[[[ const u = entity.attributes.unpriced || []; return u.length ? ''Not found: '' + u.join('', '') : ''''; ]]]'
     styles:
@@ -75,7 +75,7 @@ sections:
       custom_fields:
         badge: <span>W</span>
         name: Woolworths
-        best: '[[[ const b = states[''sensor.grocery_saver_best_single_store'']; return b && b.state === ''Woolworths'' ? ''BEST STORE'' : ''''; ]]]'
+        best: '[[[ const b = states[''sensor.grocery_saver_best_single_store'']; return b && b.state === ''Woolworths'' ? ''BEST'' : ''''; ]]]'
         total: '[[[ return ''$'' + Number(entity.state || 0).toFixed(2); ]]]'
         bar: "[[[\n              const a = entity.attributes, n = a.items_total || 0, p = a.priced || 0;\n              const pct = n ? Math.round(100 * p / n) : 0;\n              return `<div style=\"height:6px;border-radius:3px;background:var(--divider-color);overflow:hidden\">\n                        <div style=\"height:100%;width:${pct}%;background:#178841\"></div></div>`;\n            ]]]"
         cover: "[[[\n              const a = entity.attributes;\n              if (a.working === false) return '<ha-icon icon=\"mdi:alert-circle-outline\" style=\"--mdc-icon-size:14px;color:var(--warning-color)\"></ha-icon> ' + (a.paused_until ? 'Paused · retrying' : 'Not reachable');\n              return (a.priced || 0) + ' of ' + (a.items_total || 0) + ' items' + (a.specials ? ' · ' + a.specials + ' on special' : '');\n            ]]]"
@@ -88,7 +88,7 @@ sections:
         - box-shadow: none
         - border-top: '4px solid #178841'
         grid:
-        - grid-template-areas: '"badge name" "total total" "bar bar" "cover cover" "best best"'
+        - grid-template-areas: '"badge best" "name name" "total total" "bar bar" "cover cover"'
         - grid-template-columns: 26px 1fr
         - row-gap: 8px
         - column-gap: 8px
@@ -113,7 +113,8 @@ sections:
           - overflow: visible
           - white-space: normal
           best:
-          - justify-self: start
+          - justify-self: end
+          - align-self: center
           - display: '[[[ const b = states[''sensor.grocery_saver_best_single_store'']; return b && b.state === ''Woolworths'' ? ''block'' : ''none''; ]]]'
           - font-size: 10px
           - font-weight: '700'
@@ -145,7 +146,7 @@ sections:
       custom_fields:
         badge: <span>C</span>
         name: Coles
-        best: '[[[ const b = states[''sensor.grocery_saver_best_single_store'']; return b && b.state === ''Coles'' ? ''BEST STORE'' : ''''; ]]]'
+        best: '[[[ const b = states[''sensor.grocery_saver_best_single_store'']; return b && b.state === ''Coles'' ? ''BEST'' : ''''; ]]]'
         total: '[[[ return ''$'' + Number(entity.state || 0).toFixed(2); ]]]'
         bar: "[[[\n              const a = entity.attributes, n = a.items_total || 0, p = a.priced || 0;\n              const pct = n ? Math.round(100 * p / n) : 0;\n              return `<div style=\"height:6px;border-radius:3px;background:var(--divider-color);overflow:hidden\">\n                        <div style=\"height:100%;width:${pct}%;background:#e01a22\"></div></div>`;\n            ]]]"
         cover: "[[[\n              const a = entity.attributes;\n              if (a.working === false) return '<ha-icon icon=\"mdi:alert-circle-outline\" style=\"--mdc-icon-size:14px;color:var(--warning-color)\"></ha-icon> ' + (a.paused_until ? 'Paused · retrying' : 'Not reachable');\n              return (a.priced || 0) + ' of ' + (a.items_total || 0) + ' items' + (a.specials ? ' · ' + a.specials + ' on special' : '');\n            ]]]"
@@ -158,7 +159,7 @@ sections:
         - box-shadow: none
         - border-top: '4px solid #e01a22'
         grid:
-        - grid-template-areas: '"badge name" "total total" "bar bar" "cover cover" "best best"'
+        - grid-template-areas: '"badge best" "name name" "total total" "bar bar" "cover cover"'
         - grid-template-columns: 26px 1fr
         - row-gap: 8px
         - column-gap: 8px
@@ -183,7 +184,8 @@ sections:
           - overflow: visible
           - white-space: normal
           best:
-          - justify-self: start
+          - justify-self: end
+          - align-self: center
           - display: '[[[ const b = states[''sensor.grocery_saver_best_single_store'']; return b && b.state === ''Coles'' ? ''block'' : ''none''; ]]]'
           - font-size: 10px
           - font-weight: '700'
@@ -215,7 +217,7 @@ sections:
       custom_fields:
         badge: <span>A</span>
         name: Aldi
-        best: '[[[ const b = states[''sensor.grocery_saver_best_single_store'']; return b && b.state === ''Aldi'' ? ''BEST STORE'' : ''''; ]]]'
+        best: '[[[ const b = states[''sensor.grocery_saver_best_single_store'']; return b && b.state === ''Aldi'' ? ''BEST'' : ''''; ]]]'
         total: '[[[ return ''$'' + Number(entity.state || 0).toFixed(2); ]]]'
         bar: "[[[\n              const a = entity.attributes, n = a.items_total || 0, p = a.priced || 0;\n              const pct = n ? Math.round(100 * p / n) : 0;\n              return `<div style=\"height:6px;border-radius:3px;background:var(--divider-color);overflow:hidden\">\n                        <div style=\"height:100%;width:${pct}%;background:#1d4fa3\"></div></div>`;\n            ]]]"
         cover: "[[[\n              const a = entity.attributes;\n              if (a.working === false) return '<ha-icon icon=\"mdi:alert-circle-outline\" style=\"--mdc-icon-size:14px;color:var(--warning-color)\"></ha-icon> ' + (a.paused_until ? 'Paused · retrying' : 'Not reachable');\n              return (a.priced || 0) + ' of ' + (a.items_total || 0) + ' items' + (a.specials ? ' · ' + a.specials + ' on special' : '');\n            ]]]"
@@ -228,7 +230,7 @@ sections:
         - box-shadow: none
         - border-top: '4px solid #1d4fa3'
         grid:
-        - grid-template-areas: '"badge name" "total total" "bar bar" "cover cover" "best best"'
+        - grid-template-areas: '"badge best" "name name" "total total" "bar bar" "cover cover"'
         - grid-template-columns: 26px 1fr
         - row-gap: 8px
         - column-gap: 8px
@@ -253,7 +255,8 @@ sections:
           - overflow: visible
           - white-space: normal
           best:
-          - justify-self: start
+          - justify-self: end
+          - align-self: center
           - display: '[[[ const b = states[''sensor.grocery_saver_best_single_store'']; return b && b.state === ''Aldi'' ? ''block'' : ''none''; ]]]'
           - font-size: 10px
           - font-weight: '700'
@@ -1319,8 +1322,8 @@ sections:
     card_mod: &id001
       style:
         .: 'ha-card { border-radius: 18px; border: 1px solid var(--divider-color); box-shadow: none; }'
-        ha-markdown$: "\n              table { width: 100%; border-collapse: collapse; font-size: 14px; }\n              th { text-align: right; font-weight: 600; font-size: 12px; text-transform: uppercase; letter-spacing: .06em;\n                   color: var(--secondary-text-color); padding: 6px 8px; border-bottom: 1px solid var(--divider-color); }\n              th:first-child, td:first-child { text-align: left; width: 46%; }\n              td:not(:first-child) { white-space: nowrap; }\n              td { text-align: right; padding: 8px; border-bottom: 1px solid var(--divider-color); vertical-align: top; }\n              tr:last-child td { border-bottom: none; }\n              th:nth-child(2) { color: #178841; } th:nth-child(3) { color: #e01a22; } th:nth-child(4) { color: #1d4fa3; }\n              strong { color: var(--success-color, #2f9e44); }\n              h3 { margin: 14px 0 4px; font-size: 15px; }\n              h3:first-child { margin-top: 0; }\n              ha-icon { --mdc-icon-size:\
-          \ 16px; vertical-align: -2px; }\n              small { color: var(--secondary-text-color); }\n            "
+        ha-markdown$: "\n              table { width: 100%; border-collapse: collapse; font-size: 14px; }\n              th { text-align: right; font-weight: 600; font-size: 12px; letter-spacing: .02em;\n                   color: var(--secondary-text-color); padding: 6px 8px; border-bottom: 1px solid var(--divider-color); }\n              th:first-child, td:first-child { text-align: left; }\n              table:has(th) td:first-child { width: 40%; }\n              td:not(:first-child) { white-space: nowrap; }\n              a { color: var(--primary-text-color); text-decoration: none; font-weight: 500; }\n              td { text-align: right; padding: 8px; border-bottom: 1px solid var(--divider-color); vertical-align: top; }\n              tr:last-child td { border-bottom: none; }\n              th:nth-child(2) { color: #178841; } th:nth-child(3) { color: #e01a22; } th:nth-child(4) { color: #1d4fa3; }\n              strong { color: var(--success-color, #2f9e44); }\n              h3 { margin:\
+          \ 14px 0 4px; font-size: 15px; }\n              h3:first-child { margin-top: 0; }\n              ha-icon { --mdc-icon-size: 16px; vertical-align: -2px; }\n              small { color: var(--secondary-text-color); }\n            "
     content: '{% set vi = {''great'': ''<ha-icon icon="mdi:fire" style="color:#e8590c"></ha-icon>'', ''good'': ''<ha-icon icon="mdi:check-decagram" style="color:#2f9e44"></ha-icon>'', ''not_a_deal'': ''<ha-icon icon="mdi:alert-outline" style="color:#e67700"></ha-icon>''} %}
 
       {% set by = state_attr(''sensor.grocery_saver_cheapest_split_total'',''split_by_store'') or {} %}
@@ -1405,13 +1408,13 @@ sections:
 
       {% set rows = state_attr(''sensor.grocery_saver_items_to_buy'',''rows'') or [] %}
 
-      {% set stores = [(''woolworths'',''Woolworths''),(''coles'',''Coles''),(''aldi'',''Aldi'')] %}
+      {% set stores = [(''woolworths'',''Woolies''),(''coles'',''Coles''),(''aldi'',''Aldi'')] %}
 
       {% if rows %}
 
       <table>
 
-      <tr><th>Item</th>{% for k,n in stores %}<th>{{ n }}</th>{% endfor %}<th>Spread</th></tr>
+      <tr><th>Item</th>{% for k,n in stores %}<th>{{ n }}</th>{% endfor %}<th>Gap</th></tr>
 
       {% for r in rows | sort(attribute=''save'', reverse=true) -%}
 
@@ -1421,7 +1424,7 @@ sections:
 
       </table>
 
-      <small>Cheapest price for each item in green. Spread is the gap between the dearest and cheapest store.</small>
+      <small>Cheapest price for each item in green. Gap is how much you save on that item versus the dearest store.</small>
 
       {% else %}
 

@@ -31,7 +31,7 @@ hero = {
         "total": f"[[[ return {money_js('entity.state')}; ]]]",
         "savings": f"""[[[
           const s = Number(states['{S}savings_from_splitting'].state || 0);
-          return s > 0 ? '<ha-icon icon="mdi:piggy-bank-outline"></ha-icon> Save $' + s.toFixed(2) + ' by splitting' : '';
+          return s > 0 ? 'Save $' + s.toFixed(2) + ' by splitting' : '';
         ]]]""",
         "sub": f"""[[[
           const a = entity.attributes, b = states['{S}best_single_store'];
@@ -70,7 +70,7 @@ def store_card(key, name, colour, letter):
         "custom_fields": {
             "badge": f"<span>{letter}</span>",
             "name": name,
-            "best": f"""[[[ const b = states['{S}best_single_store']; return b && b.state === '{name}' ? 'BEST STORE' : ''; ]]]""",
+            "best": f"""[[[ const b = states['{S}best_single_store']; return b && b.state === '{name}' ? 'BEST' : ''; ]]]""",
             "total": f"[[[ return {money_js('entity.state')}; ]]]",
             "bar": """[[[
               const a = entity.attributes, n = a.items_total || 0, p = a.priced || 0;
@@ -87,13 +87,13 @@ def store_card(key, name, colour, letter):
         "styles": {
             "card": [{"padding": "14px"}, {"position": "relative"}, {"border-radius": "18px"}, {"border": "1px solid var(--divider-color)"}, {"box-shadow": "none"},
                      {"border-top": f"4px solid {colour}"}],
-            "grid": [{"grid-template-areas": '"badge name" "total total" "bar bar" "cover cover" "best best"'},
+            "grid": [{"grid-template-areas": '"badge best" "name name" "total total" "bar bar" "cover cover"'},
                      {"grid-template-columns": "26px 1fr"}, {"row-gap": "8px"}, {"column-gap": "8px"}, {"text-align": "left"}],
             "custom_fields": {
                 "badge": [{"width": "26px"}, {"height": "26px"}, {"border-radius": "8px"}, {"background": colour}, {"color": "white"},
                           {"font-weight": "700"}, {"font-size": "13px"}, {"display": "flex"}, {"align-items": "center"}, {"justify-content": "center"}],
                 "name": [{"font-weight": "600"}, {"justify-self": "start"}, {"align-self": "center"}, {"font-size": "13px"}, {"overflow": "visible"}, {"white-space": "normal"}],
-                "best": [{"justify-self": "start"}, {"display": f"[[[ const b = states['{S}best_single_store']; return b && b.state === '{name}' ? 'block' : 'none'; ]]]"},{"font-size": "10px"}, {"font-weight": "700"}, {"letter-spacing": "0.08em"}, {"color": colour},
+                "best": [{"justify-self": "end"}, {"align-self": "center"}, {"display": f"[[[ const b = states['{S}best_single_store']; return b && b.state === '{name}' ? 'block' : 'none'; ]]]"},{"font-size": "10px"}, {"font-weight": "700"}, {"letter-spacing": "0.08em"}, {"color": colour},
                          {"border": f"1px solid {colour}"}, {"border-radius": "999px"}, {"padding": "2px 8px"}, {"align-self": "center"}],
                 "total": [{"font-size": "26px"}, {"font-weight": "700"}, {"justify-self": "start"}],
                 "bar": [{"width": "100%"}],
@@ -154,10 +154,12 @@ MD_STYLE = {
             ".": f"ha-card {{ {CARD_BASE} }}",
             "ha-markdown$": """
               table { width: 100%; border-collapse: collapse; font-size: 14px; }
-              th { text-align: right; font-weight: 600; font-size: 12px; text-transform: uppercase; letter-spacing: .06em;
+              th { text-align: right; font-weight: 600; font-size: 12px; letter-spacing: .02em;
                    color: var(--secondary-text-color); padding: 6px 8px; border-bottom: 1px solid var(--divider-color); }
-              th:first-child, td:first-child { text-align: left; width: 46%; }
+              th:first-child, td:first-child { text-align: left; }
+              table:has(th) td:first-child { width: 40%; }
               td:not(:first-child) { white-space: nowrap; }
+              a { color: var(--primary-text-color); text-decoration: none; font-weight: 500; }
               td { text-align: right; padding: 8px; border-bottom: 1px solid var(--divider-color); vertical-align: top; }
               tr:last-child td { border-bottom: none; }
               th:nth-child(2) { color: #178841; } th:nth-child(3) { color: #e01a22; } th:nth-child(4) { color: #1d4fa3; }
@@ -197,15 +199,15 @@ comparison = {
     "type": "markdown", **MD_STYLE,
     "content": VERDICT_ICON + """
 {% set rows = state_attr('sensor.grocery_saver_items_to_buy','rows') or [] %}
-{% set stores = [('woolworths','Woolworths'),('coles','Coles'),('aldi','Aldi')] %}
+{% set stores = [('woolworths','Woolies'),('coles','Coles'),('aldi','Aldi')] %}
 {% if rows %}
 <table>
-<tr><th>Item</th>{% for k,n in stores %}<th>{{ n }}</th>{% endfor %}<th>Spread</th></tr>
+<tr><th>Item</th>{% for k,n in stores %}<th>{{ n }}</th>{% endfor %}<th>Gap</th></tr>
 {% for r in rows | sort(attribute='save', reverse=true) -%}
 <tr><td>{{ r.qty ~ ' × ' if r.qty > 1 }}{{ r.item }}</td>{% for k,n in stores %}{% set p = r.prices.get(k) %}<td>{% if p %}{% if r.cheapest == k %}<strong>${{ '%.2f' | format(p.line) }}</strong>{% else %}${{ '%.2f' | format(p.line) }}{% endif %} {{ vi.get(p.verdict, '') }}{% else %}<small>—</small>{% endif %}</td>{% endfor %}<td>{{ '$%.2f' | format(r.save) if r.save > 0 else '' }}</td></tr>
 {% endfor %}
 </table>
-<small>Cheapest price for each item in green. Spread is the gap between the dearest and cheapest store.</small>
+<small>Cheapest price for each item in green. Gap is how much you save on that item versus the dearest store.</small>
 {% else %}
 <small>Nothing to compare yet.</small>
 {% endif %}
