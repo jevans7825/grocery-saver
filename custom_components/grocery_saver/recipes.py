@@ -79,7 +79,7 @@ COOK_UNITS = (
 # Metric weights and volumes: worth keeping, they help pick the pack size.
 SHOP_UNITS = {"g": "g", "gram": "g", "grams": "g", "gr": "g", "kg": "kg", "kgs": "kg", "kilo": "kg",
               "kilos": "kg", "kilogram": "kg", "kilograms": "kg", "ml": "ml", "millilitres": "ml",
-              "milliliters": "ml", "l": "L", "litre": "L", "litres": "L", "liter": "L", "liters": "L"}
+              "milliliters": "ml", "l": "L", "ltr": "L", "ltrs": "L", "litre": "L", "litres": "L", "liter": "L", "liters": "L"}
 UNICODE_FRACTIONS = {"½": "1/2", "⅓": "1/3", "⅔": "2/3", "¼": "1/4", "¾": "3/4", "⅕": "1/5", "⅛": "1/8",
                      "⅜": "3/8", "⅝": "5/8", "⅞": "7/8", "⅙": "1/6", "⅚": "5/6"}
 _NUM = r"(?:\d+\s+\d+/\d+|\d+/\d+|\d+(?:[.,]\d+)?)"
@@ -232,7 +232,8 @@ def _instructions(value: Any) -> list[str]:
             steps = _instructions(value.get("itemListElement"))
             name = _clean(value.get("name"))
             return ([f"{name}:"] if name and steps else []) + steps
-        text = _clean(value.get("text") or value.get("name") or value.get("description"))
+        # One step, even if the site broke its text over several lines.
+        text = re.sub(r"\s*\n\s*", " ", _clean(value.get("text") or value.get("name") or value.get("description")))
         return [text] if text else []
     out: list[str] = []
     for v in value:
@@ -387,7 +388,7 @@ def shopping_item(line: str) -> tuple[str, bool]:
     Returns (item, include). ``include`` is False for pantry basics like salt and water.
     """
     text = _fix_fractions(_clean(line))
-    paren_size = re.search(rf"\(\s*({_NUM})\s*(g|kg|ml|l)\b[^)]*\)", text, re.I)
+    paren_size = re.search(rf"\(\s*({_NUM})\s*(g|kg|ml|l|ltr)\b[^)]*\)", text, re.I)
     while True:  # "(about 2 cups)", nested "((ground beef) (Note 1))"
         stripped = re.sub(r"\([^()]*\)", " ", text)
         if stripped == text:
@@ -418,7 +419,7 @@ def shopping_item(line: str) -> tuple[str, bool]:
     else:
         # "1 x 400g can tomatoes" / "2 (400g) tins"
         text = re.sub(r"^x\s+", "", text, flags=re.I)
-        m2 = re.match(rf"^({_NUM})\s*(g|kg|ml|l)\b\.?\s*", text, re.I)
+        m2 = re.match(rf"^({_NUM})\s*(g|kg|ml|l|ltr)\b\.?\s*", text, re.I)
         if m2:
             size = f"{_fmt_number(_to_number(m2.group(1)))}{SHOP_UNITS[m2.group(2).lower()]}"
             text = text[m2.end():]
