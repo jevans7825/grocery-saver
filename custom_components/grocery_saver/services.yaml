@@ -177,3 +177,10 @@ recipe_save_online:
       example: "mealdb:52772"
       selector:
         text:
+scan_receipt:
+  fields:
+    file:
+      required: true
+      example: /media/receipts/aldi.jpg
+      selector:
+        text:

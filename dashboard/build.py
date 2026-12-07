@@ -536,7 +536,11 @@ view = {
         {"type": "grid", "cards": [
             hero,
             {"type": "grid", "columns": 3, "square": False, "cards": [store_card(*s) for s in STORES]},
-            pill("mdi:refresh", "Refresh prices", "grocery_saver.refresh"),
+            {"type": "grid", "columns": 2, "square": False, "cards": [
+                pill("mdi:refresh", "Refresh prices", "grocery_saver.refresh"),
+                {**pill("mdi:receipt-text-outline", "Receipts", "none"),
+                 "tap_action": {"action": "navigate", "navigation_path": "/dashboard-groceries/receipts"}},
+            ]},
             status_note,
         ]},
         {"type": "grid", "cards": [
@@ -587,7 +591,14 @@ view = {
     ],
 }
 
+receipts_view = {
+    "title": "Receipts", "path": "receipts", "icon": "mdi:receipt-text-outline", "type": "sections", "max_columns": 2,
+    "sections": [{"type": "grid", "column_span": 2, "cards": [
+        {"type": "custom:grocery-saver-receipts-card", "grid_options": {"columns": "full"}},
+    ]}],
+}
+
 if __name__ == "__main__":
     yaml.safe_dump(view, open(HERE / "grocery-view.yaml", "w"), sort_keys=False, allow_unicode=True, width=1000)
-    json.dump({"views": [view]}, open(HERE / "grocery-dashboard.json", "w"), ensure_ascii=False)
+    json.dump({"views": [view, receipts_view]}, open(HERE / "grocery-dashboard.json", "w"), ensure_ascii=False)
     print("ok")

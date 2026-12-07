@@ -278,25 +278,47 @@ sections:
           - justify-self: start
           - white-space: normal
           - line-height: '1.3'
-  - type: custom:button-card
-    icon: mdi:refresh
-    name: Refresh prices
-    layout: icon_name
-    tap_action:
-      action: perform-action
-      perform_action: grocery_saver.refresh
-      haptic: light
-    styles:
-      card:
-      - padding: 10px 14px
-      - border-radius: 999px
-      - border: 1px solid var(--divider-color)
-      - box-shadow: none
-      icon:
-      - width: 18px
-      name:
-      - font-size: 13px
-      - justify-self: start
+  - type: grid
+    columns: 2
+    square: false
+    cards:
+    - type: custom:button-card
+      icon: mdi:refresh
+      name: Refresh prices
+      layout: icon_name
+      tap_action:
+        action: perform-action
+        perform_action: grocery_saver.refresh
+        haptic: light
+      styles:
+        card:
+        - padding: 10px 14px
+        - border-radius: 999px
+        - border: 1px solid var(--divider-color)
+        - box-shadow: none
+        icon:
+        - width: 18px
+        name:
+        - font-size: 13px
+        - justify-self: start
+    - type: custom:button-card
+      icon: mdi:receipt-text-outline
+      name: Receipts
+      layout: icon_name
+      tap_action:
+        action: navigate
+        navigation_path: /dashboard-groceries/receipts
+      styles:
+        card:
+        - padding: 10px 14px
+        - border-radius: 999px
+        - border: 1px solid var(--divider-color)
+        - box-shadow: none
+        icon:
+        - width: 18px
+        name:
+        - font-size: 13px
+        - justify-self: start
   - type: markdown
     text_only: true
     content: '{% set ns = namespace(bad=[]) %}{% for k in [''woolworths'',''coles'',''aldi''] %}{% set e = ''sensor.grocery_saver_'' ~ k ~ ''_total'' %}{% if state_attr(e,''working'') == false %}{% set ns.bad = ns.bad + [state_attr(e,''store'')] %}{% endif %}{% endfor %}<small>{% if ns.bad %}<ha-icon icon="mdi:alert-circle-outline"></ha-icon> {{ ns.bad | join('', '') }} not reachable right now; showing last known prices. {% endif %}Online prices for each store''s default location. Checked {{ relative_time(states.sensor.grocery_saver_cheapest_split_total.last_updated) }} ago.</small>'

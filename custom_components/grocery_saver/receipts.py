@@ -1,0 +1,458 @@
+"""Receipts: read a photo of a grocery receipt with AI, save it, and compare
+what you paid with the other supermarkets.
+
+The pure helpers at the top have no Home Assistant imports so they can be unit
+tested; ReceiptBook at the bottom does the storage, AI call and price checks.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import base64
+import json
+import logging
+import re
+import time
+import uuid
+from pathlib import Path
+from typing import Any
+
+from .compare import STORE_NAMES, ListItem, pick_product
+
+_LOGGER = logging.getLogger(__name__)
+
+STORE_KEYS = {"aldi": "aldi", "woolworths": "woolworths", "woolies": "woolworths", "coles": "coles"}
+
+PROMPT = """Read this supermarket receipt photo. Reply with JSON only (no prose, no code fences) in exactly this shape:
+{"store": "store name, e.g. Aldi, Woolworths, Coles, IGA", "date": "YYYY-MM-DD or null", "total": number,
+ "items": [{"text": "the line as printed", "name": "readable product name with brand and size, e.g. Quilton 3 Ply Toilet Paper 18 Pack",
+            "brand": "national brand (Quilton, Smith's, Haribo...) or null for the store's own label",
+            "search": "short words to find it at an online supermarket, with size, e.g. toilet paper 18 pack",
+            "qty": number of units, "price": total paid for this line after any discount,
+            "sold_by_weight": true if priced per kg (meat, loose fruit), "weight_kg": weight if printed else null}]}
+Rules: expand abbreviations (e.g. "Bf Sctch Fillet CW" = beef scotch fillet, "I/C B/R Van R/F 2L" = reduced fat vanilla ice cream 2L).
+Combine identical lines into one item with qty and the summed price. Apply discount lines to the item above them.
+Leave out subtotal, total, GST, payment, card, change, rounding and loyalty lines. Prices are in dollars."""
+
+
+class ReceiptError(Exception):
+    """Something the person should be told about."""
+
+
+def store_key(name: str | None) -> str | None:
+    """Map a receipt's store name to one of our store keys (or None)."""
+    low = (name or "").lower()
+    for word, key in STORE_KEYS.items():
+        if word in low:
+            return key
+    return None
+
+
+def _num(v: Any) -> float | None:
+    if v is None or v == "":
+        return None
+    try:
+        return round(float(str(v).replace("$", "").replace(",", "").strip()), 2)
+    except ValueError:
+        return None
+
+
+_JUNK = re.compile(r"^\s*(sub\s*total|total|gst|tax|eftpos|visa|mastercard|card|cash|change|rounding|balance|"
+                   r"amount|payment|savings?|tax invoice)\b", re.I)
+
+
+def parse_ai_reply(text: str) -> dict[str, Any]:
+    """Pull the receipt JSON out of the AI's reply and tidy it."""
+    if isinstance(text, dict):
+        data = text
+    else:
+        text = (text or "").strip()
+        text = re.sub(r"^```(?:json)?|```$", "", text, flags=re.M).strip()
+        start, end = text.find("{"), text.rfind("}")
+        if start < 0 or end <= start:
+            raise ReceiptError("The AI didn't return a receipt. Try a sharper, flatter photo.")
+        try:
+            data = json.loads(text[start:end + 1])
+        except json.JSONDecodeError as err:
+            raise ReceiptError("Couldn't read the AI's answer. Try the photo again.") from err
+    items = []
+    for it in data.get("items") or []:
+        if not isinstance(it, dict):
+            continue
+        name = str(it.get("name") or it.get("text") or "").strip()
+        price = _num(it.get("price"))
+        if not name or price is None or _JUNK.match(name):
+            continue
+        qty = it.get("qty") or 1
+        try:
+            qty = max(1, int(round(float(qty))))
+        except (TypeError, ValueError):
+            qty = 1
+        weight = _num(it.get("weight_kg"))
+        items.append({
+            "name": name,
+            "text": str(it.get("text") or "").strip(),
+            "brand": (str(it["brand"]).strip() or None) if it.get("brand") else None,
+            "search": str(it.get("search") or name).strip(),
+            "qty": qty,
+            "price": price,
+            "weight_kg": weight if weight and weight > 0 else None,
+            "by_weight": bool(it.get("sold_by_weight")) or bool(weight),
+        })
+    if not items:
+        raise ReceiptError("No items found on that receipt. Try a sharper, flatter photo.")
+    date = str(data.get("date") or "").strip()
+    if not re.match(r"^\d{4}-\d{2}-\d{2}$", date):
+        date = None
+    total = _num(data.get("total"))
+    return {
+        "store": str(data.get("store") or "Unknown store").strip(),
+        "date": date,
+        "total": total if total is not None else round(sum(i["price"] for i in items), 2),
+        "items": items,
+    }
+
+
+def query_for(item: dict[str, Any]) -> str:
+    """Search words for an item: brand + search words, unless the search already has the brand."""
+    search = item.get("search") or item["name"]
+    brand = item.get("brand")
+    if brand and brand.lower().split()[0] not in search.lower():
+        return f"{brand} {search}"
+    return search
+
+
+def summarise(items: list[dict[str, Any]], stores: list[str]) -> dict[str, Any]:
+    """Totals for the items that could be matched everywhere they were checked."""
+    out: dict[str, Any] = {"matched": 0, "paid": 0.0, "stores": {}}
+    per_store = {s: {"total": 0.0, "count": 0, "paid": 0.0} for s in stores}
+    for it in items:
+        for s, o in (it.get("others") or {}).items():
+            if s in per_store and o:
+                per_store[s]["total"] += o["line"]
+                per_store[s]["paid"] += it["price"]
+                per_store[s]["count"] += 1
+    for s, v in per_store.items():
+        if v["count"]:
+            out["stores"][s] = {"name": STORE_NAMES.get(s, s), "count": v["count"],
+                                "would_cost": round(v["total"], 2), "you_paid": round(v["paid"], 2),
+                                "difference": round(v["total"] - v["paid"], 2)}
+    out["matched"] = sum(1 for it in items if it.get("others"))
+    out["paid"] = round(sum(it["price"] for it in items if it.get("others")), 2)
+    cheaper = [it for it in items if it.get("cheaper_at")]
+    out["cheaper_elsewhere"] = [{"name": it["name"], "store": it["cheaper_at"], "saving": it["saving"]}
+                                for it in sorted(cheaper, key=lambda i: -i["saving"])]
+    return out
+
+
+def compare_item(item: dict[str, Any], found: dict[str, list]) -> None:
+    """Fill item["others"] from search results at each other store."""
+    others: dict[str, Any] = {}
+    q = query_for(item)
+    weight = item.get("weight_kg")
+    if item.get("by_weight") and not weight:
+        item["others"] = {}
+        item["skipped"] = "sold by weight, no weight on the receipt"
+        return
+    for store, products in found.items():
+        products = [p for p in (products or []) if p.price]
+        if not products:
+            continue
+        p = pick_product(ListItem(raw=q, query=q, qty=1), products, store)
+        if p is None:
+            continue
+        if weight:
+            # Sold by weight: compare per kilo where the other store shows it.
+            m = re.search(r"\$?([\d.]+)\s*/\s*1\s*kg", p.unit_price or "", re.I)
+            if not m:
+                continue
+            line = round(float(m.group(1)) * weight, 2)
+        else:
+            line = round(p.compare_price * item["qty"], 2)
+        others[store] = {"name": p.name, "price": p.price, "line": line, "unit": p.unit_price,
+                         "image": p.image, "url": p.url, "similar": p.similar, "size_note": p.size_note,
+                         "special": p.on_special}
+    item["others"] = others
+    best = min(others.items(), key=lambda kv: kv[1]["line"], default=None)
+    if best and best[1]["line"] < item["price"] - 0.05:
+        item["cheaper_at"] = STORE_NAMES.get(best[0], best[0])
+        item["saving"] = round(item["price"] - best[1]["line"], 2)
+    else:
+        item.pop("cheaper_at", None)
+        item.pop("saving", None)
+
+
+class ReceiptBook:
+    """Saved receipts, the AI call that reads them and the price comparison."""
+
+    def __init__(self, hass, coordinator) -> None:
+        from homeassistant.helpers.storage import Store
+
+        from .const import DOMAIN
+
+        self.hass = hass
+        self.coordinator = coordinator
+        self._store = Store[dict[str, Any]](hass, 1, f"{DOMAIN}.receipts")
+        self.receipts: list[dict[str, Any]] = []
+        self._listeners: list[Any] = []
+
+    async def async_load(self) -> None:
+        data = await self._store.async_load() or {}
+        self.receipts = data.get("receipts", [])
+        for r in self.receipts:
+            if r.get("status") == "comparing":
+                r["status"] = "done"
+
+    def _save(self) -> None:
+        self._store.async_delay_save(lambda: {"receipts": self.receipts}, 5)
+
+    def add_listener(self, cb):
+        self._listeners.append(cb)
+        return lambda: self._listeners.remove(cb)
+
+    def _changed(self) -> None:
+        self._save()
+        for cb in list(self._listeners):
+            cb()
+        self.hass.bus.async_fire("grocery_saver_receipts_updated", {})
+
+    def get(self, rid: str) -> dict[str, Any]:
+        for r in self.receipts:
+            if r["id"] == rid:
+                return r
+        raise ReceiptError("Receipt not found")
+
+    def listing(self) -> list[dict[str, Any]]:
+        return [{k: r.get(k) for k in ("id", "store", "date", "total", "status", "image", "created", "error")}
+                | {"items": len(r.get("items", [])), "summary": r.get("summary")}
+                for r in sorted(self.receipts, key=lambda r: (r.get("date") or "", r["created"]), reverse=True)]
+
+    def month_spend(self, month: str) -> tuple[float, int]:
+        rs = [r for r in self.receipts if (r.get("date") or "")[:7] == month and r.get("status") != "failed"]
+        return round(sum(r.get("total") or 0 for r in rs), 2), len(rs)
+
+    # ---------- reading the photo ----------
+
+    def _media_dir(self) -> Path:
+        base = self.hass.config.media_dirs.get("local") or self.hass.config.path("media")
+        return Path(base) / "grocery_saver_receipts"
+
+    def _ai_backend(self) -> tuple[str, str] | None:
+        """("llmvision", provider entry id) or ("ai_task", entity id)."""
+        providers = [e for e in self.hass.config_entries.async_entries("llmvision")
+                     if e.title != "LLM Vision Settings" and not e.disabled_by]
+        providers.sort(key=lambda e: 0 if re.search(r"claude|anthropic|openai|gpt|gemini", e.title, re.I) else 1)
+        if providers:
+            return ("llmvision", providers[0].entry_id)
+        tasks = self.hass.states.async_entity_ids("ai_task")
+        if tasks:
+            return ("ai_task", tasks[0])
+        return None
+
+    async def _ask_ai(self, path: Path, fname: str) -> str:
+        backend = self._ai_backend()
+        if backend is None:
+            raise ReceiptError("No AI found to read receipts. Set up LLM Vision or an AI Task integration in HA.")
+        kind, target = backend
+        if kind == "llmvision":
+            resp = await self.hass.services.async_call(
+                "llmvision", "image_analyzer",
+                {"provider": target, "message": PROMPT, "image_file": str(path), "max_tokens": 4000,
+                 "target_width": 1800, "include_filename": False},
+                blocking=True, return_response=True)
+            return (resp or {}).get("response_text", "")
+        resp = await self.hass.services.async_call(
+            "ai_task", "generate_data",
+            {"task_name": "Read grocery receipt", "instructions": PROMPT, "entity_id": target,
+             "attachments": [{"media_content_id": f"media-source://media_source/local/grocery_saver_receipts/{fname}",
+                              "media_content_type": "image/jpeg"}]},
+            blocking=True, return_response=True)
+        data = (resp or {}).get("data", "")
+        return data if isinstance(data, str) else json.dumps(data)
+
+    async def async_scan(self, image_b64: str) -> dict[str, Any]:
+        """Save the photo, read it with AI, then compare prices in the background."""
+        if "," in image_b64[:100]:
+            image_b64 = image_b64.split(",", 1)[1]
+        try:
+            raw = base64.b64decode(image_b64, validate=False)
+        except (ValueError, TypeError) as err:
+            raise ReceiptError("That file isn't an image") from err
+        if len(raw) < 1000:
+            raise ReceiptError("That image is empty")
+        rid = uuid.uuid4().hex[:12]
+        fname = f"receipt-{time.strftime('%Y%m%d-%H%M%S')}-{rid[:4]}.jpg"
+        folder = self._media_dir()
+
+        def _write() -> Path:
+            folder.mkdir(parents=True, exist_ok=True)
+            p = folder / fname
+            p.write_bytes(raw)
+            return p
+
+        path = await self.hass.async_add_executor_job(_write)
+        receipt = {"id": rid, "created": time.time(), "status": "reading", "image": fname,
+                   "store": None, "date": None, "total": None, "items": []}
+        self.receipts.append(receipt)
+        self._changed()
+        try:
+            parsed = parse_ai_reply(await self._ask_ai(path, fname))
+        except ReceiptError as err:
+            receipt.update(status="failed", error=str(err))
+            self._changed()
+            raise
+        except Exception as err:  # noqa: BLE001 - AI integrations raise all sorts
+            _LOGGER.warning("Reading receipt failed: %s", err)
+            receipt.update(status="failed", error=f"The AI couldn't read it: {err}")
+            self._changed()
+            raise ReceiptError(receipt["error"]) from err
+        if not parsed["date"]:
+            from homeassistant.util import dt as dt_util
+            parsed["date"] = dt_util.now().date().isoformat()
+        receipt.update(parsed, status="comparing")
+        self._record_bought(receipt)
+        self._changed()
+        self.hass.async_create_background_task(self.async_compare(rid), f"grocery_saver compare receipt {rid}")
+        return receipt
+
+    def _record_bought(self, receipt: dict[str, Any]) -> None:
+        from .shopping import record_bought
+
+        for it in receipt["items"]:
+            name = query_for(it) if not it.get("brand") else it["name"]
+            record_bought(self.coordinator.bought, name, receipt["date"])
+        self.coordinator._save()
+        self.coordinator._list_changed_cb()
+
+    # ---------- comparing ----------
+
+    async def async_compare(self, rid: str) -> None:
+        receipt = self.get(rid)
+        receipt["status"] = "comparing"
+        self._changed()
+        coord = self.coordinator
+        own = store_key(receipt.get("store"))
+        stores = [s for s in coord.stores if s != own]
+        fails = {s: 0 for s in coord.stores}
+        try:
+            for item in receipt["items"]:
+                q = query_for(item)
+                results = await asyncio.gather(*(coord._products(s, q, fails) for s in stores))
+                compare_item(item, dict(zip(stores, results)))
+                self._changed()
+            receipt["summary"] = summarise(receipt["items"], stores)
+            receipt["status"] = "done"
+        except Exception as err:  # noqa: BLE001
+            _LOGGER.warning("Comparing receipt failed: %s", err)
+            receipt["summary"] = summarise(receipt["items"], stores)
+            receipt["status"] = "done"
+            receipt["error"] = f"Some prices couldn't be checked: {err}"
+        coord._save()
+        self._changed()
+
+    async def async_update(self, rid: str, changes: dict[str, Any]) -> dict[str, Any]:
+        """Edit a receipt (store, date, total, item names/prices), then re-compare."""
+        r = self.get(rid)
+        for k in ("store", "date", "total"):
+            if k in changes:
+                r[k] = changes[k]
+        if "items" in changes:
+            items = []
+            for it in changes["items"]:
+                name = str(it.get("name") or "").strip()
+                price = _num(it.get("price"))
+                if not name or price is None:
+                    continue
+                i = it.get("i")
+                old = r["items"][i] if isinstance(i, int) and 0 <= i < len(r["items"]) else {}
+                renamed = old.get("name") != name
+                items.append({
+                    "name": name, "text": old.get("text", ""),
+                    "brand": None if renamed else old.get("brand"),
+                    "search": name if renamed else old.get("search", name),
+                    "qty": max(1, int(it.get("qty") or 1)), "price": price,
+                    "weight_kg": old.get("weight_kg"), "by_weight": False if renamed else old.get("by_weight", False),
+                })
+            r["items"] = items
+        self._changed()
+        self.hass.async_create_background_task(self.async_compare(rid), f"grocery_saver compare receipt {rid}")
+        return receipt
+
+    def _record_bought(self, receipt: dict[str, Any]) -> None:
+        from .shopping import record_bought
+
+        for it in receipt["items"]:
+            name = query_for(it) if not it.get("brand") else it["name"]
+            record_bought(self.coordinator.bought, name, receipt["date"])
+        self.coordinator._save()
+        self.coordinator._list_changed_cb()
+
+    # ---------- comparing ----------
+
+    async def async_compare(self, rid: str) -> None:
+        receipt = self.get(rid)
+        receipt["status"] = "comparing"
+        self._changed()
+        coord = self.coordinator
+        own = store_key(receipt.get("store"))
+        stores = [s for s in coord.stores if s != own]
+        fails = {s: 0 for s in coord.stores}
+        try:
+            for item in receipt["items"]:
+                q = query_for(item)
+                results = await asyncio.gather(*(coord._products(s, q, fails) for s in stores))
+                compare_item(item, dict(zip(stores, results)))
+                self._changed()
+            receipt["summary"] = summarise(receipt["items"], stores)
+            receipt["status"] = "done"
+        except Exception as err:  # noqa: BLE001
+            _LOGGER.warning("Comparing receipt failed: %s", err)
+            receipt["summary"] = summarise(receipt["items"], stores)
+            receipt["status"] = "done"
+            receipt["error"] = f"Some prices couldn't be checked: {err}"
+        coord._save()
+        self._changed()
+
+    async def async_update(self, rid: str, changes: dict[str, Any]) -> dict[str, Any]:
+        """Edit a receipt (store, date, total, item names/prices), then re-compare."""
+        r = self.get(rid)
+        for k in ("store", "date", "total"):
+            if k in changes:
+                r[k] = changes[k]
+        if "items" in changes:
+            items = []
+            for it in changes["items"]:
+                name = str(it.get("name") or "").strip()
+                price = _num(it.get("price"))
+                if not name or price is None:
+                    continue
+                old = next((o for o in r["items"] if o["name"] == it.get("old_name", name)), {})
+                search = it.get("search") or (old.get("search") if old.get("name") == name else name)
+                items.append({**{k: old.get(k) for k in ("text", "brand", "weight_kg")},
+                              "name": name, "search": search, "qty": max(1, int(it.get("qty") or 1)),
+                              "price": price, **({"brand": None} if old.get("name") != name else {})})
+            r["items"] = items
+        self._changed()
+        self.hass.async_create_background_task(self.async_compare(rid), f"grocery_saver compare receipt {rid}")
+        return r
+
+    async def async_delete(self, rid: str) -> None:
+        r = self.get(rid)
+        self.receipts.remove(r)
+        path = self._media_dir() / (r.get("image") or "")
+        if r.get("image"):
+            await self.hass.async_add_executor_job(lambda: path.unlink(missing_ok=True))
+        self._changed()
+
+    async def async_image(self, rid: str) -> str | None:
+        """The receipt photo as a data URL (for the card)."""
+        r = self.get(rid)
+        if not r.get("image"):
+            return None
+        path = self._media_dir() / r["image"]
+
+        def _read() -> bytes | None:
+            return path.read_bytes() if path.exists() else None
+
+        data = await self.hass.async_add_executor_job(_read)
+        return "data:image/jpeg;base64," + base64.b64encode(data).decode() if data else None

@@ -116,6 +116,7 @@ class GrocerySaverCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self.edit_uid: str | None = None
         self._list_listeners: list[Any] = []
         self._list_lock = asyncio.Lock()
+        self.receipts: Any = None  # ReceiptBook, set in async_setup_entry
 
     async def async_search(self, query: str) -> list[Product]:
         """Search every store for a product and keep the merged results."""

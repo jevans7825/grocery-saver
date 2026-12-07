@@ -14,6 +14,7 @@ from homeassistant.helpers.event import async_track_time_change
 from .const import DOMAIN, SERVICE_ADD_RESULT, SERVICE_REFRESH, SERVICE_SEARCH
 from .coordinator import GrocerySaverCoordinator
 from .recipe_api import async_setup_recipes
+from .receipt_api import async_setup_receipt_commands, async_setup_receipts_entry
 
 PLATFORMS = [Platform.SELECT, Platform.SENSOR, Platform.TEXT, Platform.TODO]
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
@@ -150,12 +151,14 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
         )
 
     await async_setup_recipes(hass)
+    async_setup_receipt_commands(hass)
     return True
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     coordinator = GrocerySaverCoordinator(hass, entry)
     await coordinator.async_load()
+    coordinator.receipts = await async_setup_receipts_entry(hass, coordinator)
     entry.runtime_data = coordinator
     coordinator.async_start_listening()
     entry.async_on_unload(coordinator.async_stop_listening)
