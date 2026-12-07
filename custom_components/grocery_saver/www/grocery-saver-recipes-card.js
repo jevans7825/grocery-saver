@@ -18,7 +18,7 @@
   .top { display:flex; align-items:center; gap:12px; margin-bottom:12px; flex-wrap:wrap; }
   .title { font-size:22px; font-weight:600; flex:1; display:flex; align-items:center; gap:8px; }
   .title ha-icon { color: var(--gs-accent); }
-  .tabs { display:flex; gap:6px; background: var(--secondary-background-color); padding:4px; border-radius:999px; }
+  .tabs { display:flex; flex-wrap:wrap; gap:6px; background: var(--secondary-background-color); padding:4px; border-radius:999px; }
   .tab { border:0; background:none; padding:7px 14px; border-radius:999px; cursor:pointer; color: var(--primary-text-color); font: inherit; font-size:14px; }
   .tab.on { background: var(--card-background-color); box-shadow: 0 1px 3px rgba(0,0,0,.15); font-weight:600; }
   input, textarea, select { font: inherit; color: var(--primary-text-color); background: var(--secondary-background-color);
@@ -94,6 +94,8 @@
         recipe: null, online: false, servings: null, rows: [], done: {},
         query: "", results: [], searching: false, importUrl: "", importing: false,
         draft: null, toast: "", error: "", busy: false,
+        haveText: localStorage.getItem("gs_recipes_have") || "", makeCat: "", basics: true, makeOnline: true,
+        making: false, made: null, have: null,
       };
     }
 
@@ -132,14 +134,16 @@
       }
     }
 
-    async openSaved(id) {
+    async openSaved(id, fromMake = false) {
+      if (!fromMake) this.s.have = null;
       try {
         const recipe = await this.ws("get", { recipe_id: id });
         await this.show(recipe, false);
       } catch (e) { this.toast(e.message || String(e)); }
     }
 
-    async openOnline(result) {
+    async openOnline(result, fromMake = false) {
+      if (!fromMake) this.s.have = null;
       try {
         this.set({ busy: true });
         const recipe = result.partial || !result.ingredients?.length
@@ -158,7 +162,8 @@
     }
 
     async loadRows() {
-      const r = await this.ws("shopping_preview", { recipe: this.s.recipe, servings: this.s.servings || null });
+      const r = await this.ws("shopping_preview", { recipe: this.s.recipe, servings: this.s.servings || null,
+        ...(this.s.have ? { have: this.s.have } : {}) });
       this.set({ rows: r.items });
     }
 
@@ -206,6 +211,57 @@
         }
         await this.show(recipe, true);
       } catch (e) { this.set({ importing: false, error: e.message || String(e) }); }
+    }
+
+    haveList() {
+      return this.s.haveText.split(/[,\n]+/).map((x) => x.trim()).filter(Boolean);
+    }
+
+    async whatCanIMake() {
+      const have = this.haveList();
+      if (!have.length) return this.set({ error: "Type a few things you have, separated by commas" });
+      localStorage.setItem("gs_recipes_have", this.s.haveText);
+      this.set({ making: true, error: "", made: null });
+      try {
+        const res = await this.ws("what_can_i_make", { have, category: this.s.makeCat || null,
+          online: this.s.makeOnline, basics: this.s.basics });
+        this.set({ making: false, made: res });
+      } catch (e) { this.set({ making: false, error: e.message || String(e) }); }
+    }
+
+    matchTile(r, online) {
+      const done = !r.missing.length;
+      return `<div class="tile" data-make-${online ? "online" : "open"}="${esc(online ? r.online_id : r.id)}">
+        <div class="pic" style="${safeUrl(r.image) ? `background-image:url('${esc(safeUrl(r.image))}')` : ""}">${safeUrl(r.image) ? "" : '<ha-icon icon="mdi:silverware-fork-knife"></ha-icon>'}</div>
+        <div class="badge" style="background:${done ? "#2e7d32" : "rgba(0,0,0,.65)"}">${done ? "✓ You have everything" : `${r.missing.length} missing`}</div>
+        <div class="body"><div class="name">${esc(r.name)}</div>
+          <div class="meta">${catIcon(r.category)} ${esc(r.category || "")} · uses ${r.have_count} of yours</div>
+          ${r.missing.length ? `<div class="meta">Need: ${esc(r.missing.slice(0, 5).join(", "))}${r.missing.length > 5 ? "…" : ""}</div>` : ""}
+        </div></div>`;
+    }
+
+    renderMake() {
+      const s = this.s;
+      const types = [["", "Any"], ["meal", "🍲 Meal"], ["Breakfast", "🥞 Breakfast"], ["Lunch", "🥪 Lunch"], ["Dinner", "🍽️ Dinner"],
+        ["dessert", "🍰 Dessert"], ["Snacks", "🥨 Snack"], ["Sides", "🥗 Side"], ["Drinks", "🥤 Drink"]];
+      const m = s.made;
+      return `
+        <div class="box">
+          <h3><ha-icon icon="mdi:fridge-outline"></ha-icon>What have you got?</h3>
+          <textarea data-keep="have" data-input="haveText" style="min-height:70px" placeholder="chicken, potatoes, onion, rice, tomatoes">${esc(s.haveText)}</textarea>
+          <div class="chips">${types.map(([v, l]) => `<button class="chip ${s.makeCat === v ? "on" : ""}" data-make-cat="${v}">${l}</button>`).join("")}</div>
+          <label class="toggle"><input type="checkbox" data-basics ${s.basics ? "checked" : ""}> I have the basics (oil, butter, flour, sugar, eggs, milk, garlic, spices)</label>
+          <label class="toggle"><input type="checkbox" data-online-toggle ${s.makeOnline ? "checked" : ""}> Also search online recipes</label>
+          <div class="actions"><button class="btn" data-make ${s.making ? "disabled" : ""}>${s.making ? '<span class="spin"></span> Looking…' : '<ha-icon icon="mdi:chef-hat"></ha-icon>Find recipes I can make'}</button></div>
+        </div>
+        ${s.error ? `<div class="err">${esc(s.error)}</div>` : ""}
+        ${m ? `
+          ${m.saved.length ? `<h3 class="cat">📖 From my recipes <span class="sub">${m.saved.length}</span></h3>
+            <div class="grid">${m.saved.map((r) => this.matchTile(r, false)).join("")}</div>` : ""}
+          ${m.online.length ? `<h3 class="cat">🌐 Online <span class="sub">${m.online.length}</span></h3>
+            <div class="grid">${m.online.map((r) => this.matchTile(r, true)).join("")}</div>` : ""}
+          ${!m.saved.length && !m.online.length ? `<div class="empty">Nothing found. Try fewer or more common ingredients, or a different type.</div>` : ""}
+          ${m.errors && m.errors.length ? `<div class="hint">Online search had trouble: ${esc(m.errors[0])}</div>` : ""}` : ""}`;
     }
 
     edit(recipe) {
@@ -273,11 +329,12 @@
       if (!this.shadowRoot) return;
       const s = this.s;
       const c = this.config || {};
-      const tabs = [["list", "My recipes"], ["online", "Find recipes"], ["edit", "Add"]];
-      const active = s.view === "detail" ? (s.online ? "online" : "list") : s.view;
+      const tabs = [["list", "My recipes"], ["make", "What can I make?"], ["online", "Find recipes"], ["edit", "Add"]];
+      const active = s.view === "detail" ? (s.have ? "make" : s.online ? "online" : "list") : s.view;
       let body = "";
       if (s.view === "list") body = this.renderList();
       else if (s.view === "online") body = this.renderOnline();
+      else if (s.view === "make") body = this.renderMake();
       else if (s.view === "detail") body = this.renderDetail();
       else if (s.view === "edit") body = this.renderEdit();
       const keep = this.shadowRoot.activeElement;
@@ -291,7 +348,7 @@
               <div class="title"><ha-icon icon="mdi:chef-hat"></ha-icon>${esc(c.title)}</div>
               <div class="tabs">${tabs.map(([v, l]) => `<button class="tab ${active === v ? "on" : ""}" data-tab="${v}">${l}</button>`).join("")}</div>
             </div>
-            ${s.error && s.view !== "edit" && s.view !== "online" ? `<div class="err">${esc(s.error)}</div>` : ""}
+            ${s.error && !["edit", "online", "make"].includes(s.view) ? `<div class="err">${esc(s.error)}</div>` : ""}
             ${body}
             ${s.toast ? `<div class="toast">${esc(s.toast)}</div>` : ""}
           </div>
@@ -408,7 +465,7 @@
             ${scaledFrom ? `<div class="hint">Scaled from ${r.servings} serves</div>` : ""}
             ${s.rows.map((x, i) => `<div class="ing ${x.include ? "" : "off"}" data-ing="${i}">
               <input type="checkbox" ${x.include ? "checked" : ""} tabindex="-1">
-              <div><div class="line">${esc(x.line)}</div>${x.item.toLowerCase() !== x.line.toLowerCase() ? `<div class="item">🛒 ${esc(x.item)}</div>` : ""}</div></div>`).join("")}
+              <div><div class="line">${esc(x.line)}</div>${x.have ? `<div class="item">✓ You have this</div>` : x.item.toLowerCase() !== x.line.toLowerCase() ? `<div class="item">🛒 ${esc(x.item)}</div>` : ""}</div></div>`).join("")}
             <div class="actions"><button class="btn" data-add ${s.busy ? "disabled" : ""}><ha-icon icon="mdi:cart-plus"></ha-icon>Add ${ticked} to shopping list</button></div>
             <div class="hint">Untick what you already have. Grocery Saver prices whatever you add.</div>
           </div>
@@ -458,6 +515,7 @@
         e.preventDefault();
         const v = el.dataset.tab;
         if (v === "edit") return this.edit(null);
+        this.s.have = null;
         this.set({ view: v, error: "" });
         if (v === "list") this.load();
       });
@@ -474,7 +532,7 @@
       on("[data-online]", (el) => this.openOnline(this.s.results.find((r) => r.online_id === el.dataset.online)));
       on("[data-cat]", (el) => this.set({ cat: this.s.cat === el.dataset.cat ? "" : el.dataset.cat }));
       on("[data-family]", () => this.set({ onlyFamily: !this.s.onlyFamily }));
-      on("[data-back]", () => this.set({ view: this.s.online ? "online" : "list", recipe: null }));
+      on("[data-back]", () => this.set({ view: this.s.have ? "make" : this.s.online ? "online" : "list", recipe: null }));
       on("[data-cancel-edit]", () => this.openSaved(this.s.draft.id));
       on("[data-ing]", (el) => {
         const row = this.s.rows[Number(el.dataset.ing)];
@@ -490,6 +548,15 @@
         await this.loadRows();
       });
       on("[data-add]", () => this.addToList());
+      on("[data-make]", () => this.whatCanIMake());
+      on("[data-make-cat]", (el) => this.set({ makeCat: el.dataset.makeCat }));
+      on("[data-basics]", (el) => { this.s.basics = el.checked; }, "change");
+      on("[data-online-toggle]", (el) => { this.s.makeOnline = el.checked; }, "change");
+      on("[data-make-open]", (el) => { this.s.have = this.haveList(); this.openSaved(el.dataset.makeOpen, true); });
+      on("[data-make-online]", (el) => {
+        this.s.have = this.haveList();
+        this.openOnline({ online_id: el.dataset.makeOnline, partial: true }, true);
+      });
       on("[data-save-online]", () => this.saveRecipe(this.s.recipe, false));
       on("[data-save-family]", () => this.saveRecipe(this.s.recipe, true));
       on("[data-edit]", () => this.edit(this.s.recipe));

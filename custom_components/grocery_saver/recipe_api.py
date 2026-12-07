@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import re
 from pathlib import Path
 from typing import Any
 
@@ -148,11 +149,25 @@ async def ws_import_url(hass, connection, msg):
 
 
 @websocket_api.websocket_command({vol.Required("type"): "grocery_saver/recipes/shopping_preview",
-                                  vol.Required("recipe"): dict, vol.Optional("servings"): vol.Any(None, int)})
+                                  vol.Required("recipe"): dict, vol.Optional("servings"): vol.Any(None, int),
+                                  vol.Optional("have"): [str]})
 @callback
 def ws_shopping_preview(hass, connection, msg):
     _ws(hass, connection, msg,
-        lambda: {"items": get_book(hass).shopping_preview(msg["recipe"], msg.get("servings"))})
+        lambda: {"items": get_book(hass).shopping_preview(msg["recipe"], msg.get("servings"), msg.get("have"))})
+
+
+@websocket_api.websocket_command({vol.Required("type"): "grocery_saver/recipes/what_can_i_make",
+                                  vol.Required("have"): [str], vol.Optional("category"): vol.Any(None, str),
+                                  vol.Optional("online", default=True): bool,
+                                  vol.Optional("basics", default=True): bool})
+@websocket_api.async_response
+async def ws_what_can_i_make(hass, connection, msg):
+    try:
+        connection.send_result(msg["id"], await get_book(hass).async_what_can_i_make(
+            msg["have"], msg.get("category"), msg["online"], msg["basics"]))
+    except RecipeError as err:
+        connection.send_error(msg["id"], "recipe_error", str(err))
 
 
 @websocket_api.websocket_command({vol.Required("type"): "grocery_saver/recipes/add_to_list",
@@ -207,6 +222,22 @@ def _register_services(hass: HomeAssistant) -> None:
             raise ServiceValidationError(str(err)) from err
         return {"recipe": book.save(recipe)}
 
+    async def _what(call: ServiceCall) -> ServiceResponse:
+        have = call.data["have"]
+        if isinstance(have, str):
+            have = re.split(r"[,\n]", have)
+        try:
+            res = await book.async_what_can_i_make(have, call.data.get("category"), call.data["online"])
+        except RecipeError as err:
+            raise ServiceValidationError(str(err)) from err
+        return res
+
+    hass.services.async_register(
+        DOMAIN, "what_can_i_make", _what,
+        schema=vol.Schema({vol.Required("have"): vol.Any(cv.string, [cv.string]),
+                           vol.Optional("category"): cv.string,
+                           vol.Optional("online", default=True): cv.boolean}),
+        supports_response=SupportsResponse.ONLY)
     hass.services.async_register(
         DOMAIN, "recipe_import", _import,
         schema=vol.Schema({vol.Required("url"): cv.url, vol.Optional("family", default=False): cv.boolean}),
@@ -242,7 +273,7 @@ async def async_setup_recipes(hass: HomeAssistant) -> None:
     await book.async_load()
     hass.data[DATA_BOOK] = book
     for cmd in (ws_list, ws_get, ws_save, ws_delete, ws_favourite, ws_search_online, ws_online_recipe,
-                ws_import_url, ws_shopping_preview, ws_add_to_list):
+                ws_import_url, ws_shopping_preview, ws_add_to_list, ws_what_can_i_make):
         websocket_api.async_register_command(hass, cmd)
     _register_services(hass)
     try:

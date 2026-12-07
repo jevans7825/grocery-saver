@@ -197,3 +197,19 @@ watch_remove:
       required: true
       selector:
         text:
+what_can_i_make:
+  fields:
+    have:
+      required: true
+      example: chicken, potatoes, onion
+      selector:
+        text:
+    category:
+      example: meal
+      selector:
+        select:
+          options: [any, meal, breakfast, lunch, dinner, dessert, baking, snacks, sides, drinks]
+    online:
+      default: true
+      selector:
+        boolean:

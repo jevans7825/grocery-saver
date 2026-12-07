@@ -304,6 +304,24 @@
           "description": "Item name or id."
         }
       }
+    },
+    "what_can_i_make": {
+      "name": "What can I make",
+      "description": "Find saved and online recipes that use the ingredients you have, fewest missing first.",
+      "fields": {
+        "have": {
+          "name": "I have",
+          "description": "Ingredients you have, separated by commas."
+        },
+        "category": {
+          "name": "Type",
+          "description": "meal, breakfast, dessert, etc."
+        },
+        "online": {
+          "name": "Search online",
+          "description": "Also search TheMealDB."
+        }
+      }
     }
   },
   "entity": {}
