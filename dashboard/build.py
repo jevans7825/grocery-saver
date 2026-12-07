@@ -230,7 +230,7 @@ fix_note = {
 
 watch_note = {
     "type": "markdown", "text_only": True,
-    "content": """{% set w = 'sensor.grocery_saver_watch_list_deals' %}{% set a = states[w].attributes if states[w] else {} %}<small>{% if (a.watching or 0) == 0 %}Add the things you buy regularly to your watch list below, or tap "Watch my shopping list". They're priced quietly every night at 3:17 am.{% elif a.running %}<ha-icon icon="mdi:loading"></ha-icon> Checking {{ a.watching }} items…{% else %}{{ states(w) }} genuine deal{{ 's' if states(w)|int(0) != 1 }} among {{ a.watching }} watched items{% if a.last_run %} · checked {{ relative_time(as_datetime(a.last_run)) }} ago{% endif %}. Tap a deal to add it to your list.{% endif %}{% if a.pending %}<br><ha-icon icon="mdi:timer-sand"></ha-icon> On special, still learning the usual price: {{ a.pending | join(', ') }}{% endif %}{% for f in (a.fake or [])[:5] %}<br><ha-icon icon="mdi:alert-outline" style="color:#e67700"></ha-icon> {{ f.item }} at {{ {'woolworths':'Woolworths','coles':'Coles','aldi':'Aldi'}.get(f.store, f.store) }}: {{ f.reason }}{% endfor %}</small>""",
+    "content": """{% set a = states.sensor.grocery_saver_watch_list_deals.attributes if states.sensor.grocery_saver_watch_list_deals else {} %}<small>{% if a.pending %}<ha-icon icon="mdi:timer-sand"></ha-icon> On special, still learning the usual price: {{ a.pending | join(', ') }}<br>{% endif %}{% for f in (a.fake or [])[:5] %}<ha-icon icon="mdi:alert-outline" style="color:#e67700"></ha-icon> {{ f.item }} at {{ {'woolworths':'Woolworths','coles':'Coles','aldi':'Aldi'}.get(f.store, f.store) }}: {{ f.reason }}<br>{% endfor %}A deal only counts when the price is below what it usually costs over 90 days, so fake "specials" don't fool you.</small>""",
 }
 
 
@@ -241,6 +241,84 @@ def pill(icon, name, action, data=None):
         "styles": {"card": [{"padding": "10px 14px"}, {"border-radius": "999px"}, {"border": "1px solid var(--divider-color)"}, {"box-shadow": "none"}],
                    "icon": [{"width": "18px"}], "name": [{"font-size": "13px"}, {"justify-self": "start"}]},
     }
+
+
+W = "sensor.grocery_saver_watch_list_deals"
+
+
+def watch_row(n):
+    r = f"(states['{W}'].attributes.rows || [])[{n - 1}] || {{}}"
+    return {
+        "type": "custom:button-card", "entity": W,
+        "show_icon": False, "show_name": False, "show_state": False,
+        "triggers_update": [W],
+        "tap_action": {"action": "perform-action", "perform_action": "grocery_saver.add_item", "haptic": "success",
+                       "data": {"item": f"[[[ const r = {r}; return r.item; ]]]",
+                                "store": f"[[[ const r = {r}; return r.store_key || undefined; ]]]",
+                                "product_id": f"[[[ const r = {r}; return r.product_id ? String(r.product_id) : undefined; ]]]"}},
+        "hold_action": {"action": "perform-action", "perform_action": "grocery_saver.watch_remove", "haptic": "warning",
+                        "data": {"item": f"[[[ const r = {r}; return r.uid; ]]]"},
+                        "confirmation": {"text": f"[[[ const r = {r}; return 'Stop watching ' + r.item + '?'; ]]]"}},
+        "double_tap_action": {"action": "perform-action", "perform_action": "select.select_option",
+                              "data": {"entity_id": "select.grocery_saver_fix_a_match", "option": f"[[[ const r = {r}; return r.item; ]]]"}},
+        "custom_fields": {
+            "img": f"""[[[ const r = {r};
+              return r.image ? '<img src="' + r.image + '" style="width:52px;height:52px;object-fit:contain;background:#fff;border-radius:12px;display:block">'
+                : '<div style="width:52px;height:52px;border-radius:12px;background:var(--secondary-background-color);display:flex;align-items:center;justify-content:center"><ha-icon icon="' + (r.status === 'not_found' ? 'mdi:help-circle-outline' : 'mdi:timer-sand') + '" style="color:var(--secondary-text-color)"></ha-icon></div>'; ]]]""",
+            "title": f"[[[ const r = {r}; return r.item || ''; ]]]",
+            "meta": f"""[[[ const r = {r};
+              if (r.status === 'checking') return 'Checking prices…';
+              if (r.status === 'not_found') return '<span style="color:#e67700">Not found. Double-tap to pick the product</span>';
+              const c = ({COLOURS_JS})[r.store] || 'inherit';
+              let t = '<span style="color:' + c + ';font-weight:600">' + r.store + '</span>' + (r.unit ? ' · ' + r.unit : '');
+              if (r.similar) t += ' · <span style="color:#e67700">' + (r.size_note || 'similar') + '</span>';
+              if (r.saving) t += '<br><span style="color:#e8590c;font-weight:600">' + (r.verdict === 'great' ? '🔥 ' : '✓ ') + (r.reason || ('usually $' + Number(r.usual).toFixed(2))) + '</span>';
+              return t; ]]]""",
+            "price": f"[[[ const r = {r}; return r.price != null ? '$' + Number(r.price).toFixed(2) : ''; ]]]",
+            "others": f"""[[[ const r = {r}; const p = r.prices || {{}};
+              const L = {{woolworths:['W','#178841'], coles:['C','#e01a22'], aldi:['A','#1d4fa3']}};
+              return Object.keys(L).filter(k => p[k] != null).map(k =>
+                '<span style="color:' + L[k][1] + ';font-weight:700">' + L[k][0] + '</span> ' + Number(p[k]).toFixed(2)).join('&nbsp; '); ]]]""",
+        },
+        "styles": {
+            "card": [{"padding": "10px 12px"}, {"border-radius": "14px"}, {"box-shadow": "none"},
+                     {"display": f"[[[ const r = {r}; return r.uid ? 'block' : 'none'; ]]]"},
+                     {"border": f"[[[ const r = {r}; return r.saving ? '2px solid #e8590c' : '1px solid var(--divider-color)'; ]]]"},
+                     {"background": f"[[[ const r = {r}; return r.saving ? 'linear-gradient(90deg, rgba(232,89,12,0.10), transparent 70%)' : 'none'; ]]]"}],
+            "grid": [{"grid-template-areas": '"img title price" "img meta others"'},
+                     {"grid-template-columns": "52px 1fr auto"}, {"column-gap": "12px"}, {"row-gap": "2px"}, {"text-align": "left"}],
+            "custom_fields": {
+                "img": [{"align-self": "center"}],
+                "title": [{"font-weight": "600"}, {"font-size": "14px"}, {"justify-self": "start"}, {"white-space": "normal"}, {"text-align": "left"}],
+                "meta": [{"font-size": "12px"}, {"color": "var(--secondary-text-color)"}, {"justify-self": "start"}, {"white-space": "normal"}, {"text-align": "left"}],
+                "price": [{"font-weight": "700"}, {"font-size": "17px"}, {"justify-self": "end"}],
+                "others": [{"font-size": "11px"}, {"justify-self": "end"}, {"align-self": "start"}, {"white-space": "nowrap"}],
+            },
+        },
+    }
+
+
+watch_head = {
+    "type": "custom:button-card", "entity": W, "show_icon": False, "show_name": False, "show_state": False,
+    "tap_action": {"action": "none"},
+    "custom_fields": {
+        "a": "[[[ const n = Number(entity.state || 0); return n ? n + (n === 1 ? ' genuine deal' : ' genuine deals') : 'No deals right now'; ]]]",
+        "b": """[[[ const a = entity.attributes; if (a.running) return '<ha-icon icon="mdi:loading" style="--mdc-icon-size:14px"></ha-icon> Checking ' + (a.watching || 0) + ' items…';
+               let t = 'Watching ' + (a.watching || 0) + ' items';
+               if (a.last_run) { const m = Math.round((Date.now() - new Date(a.last_run)) / 60000);
+                 t += ' · checked ' + (m < 60 ? m + ' min' : m < 1440 ? Math.round(m / 60) + ' h' : Math.round(m / 1440) + ' d') + ' ago'; }
+               return t + ' · nightly at 3:17 am'; ]]]""",
+        "c": "Tap: add to list · hold: stop watching · double-tap: pick product",
+    },
+    "styles": {
+        "card": [{"padding": "14px 16px"}, {"border-radius": "18px"}, {"border": "none"}, {"box-shadow": "none"},
+                 {"background": "linear-gradient(135deg, rgba(232,89,12,0.16), rgba(232,89,12,0.04))"}],
+        "grid": [{"grid-template-areas": '"a" "b" "c"'}, {"row-gap": "2px"}, {"text-align": "left"}],
+        "custom_fields": {"a": [{"font-size": "20px"}, {"font-weight": "700"}, {"justify-self": "start"}],
+                          "b": [{"font-size": "13px"}, {"justify-self": "start"}],
+                          "c": [{"font-size": "12px"}, {"color": "var(--secondary-text-color)"}, {"justify-self": "start"}]},
+    },
+}
 
 
 L = "sensor.grocery_saver_shopping_list"
@@ -564,17 +642,17 @@ view = {
             {"type": "grid", "columns": 2, "square": False, "cards": [again_chip(n) for n in range(1, 13)]},
         ]},
         {"type": "grid", "cards": [
-            {"type": "heading", "heading": "Deals on your regulars", "icon": "mdi:tag-heart-outline"},
-            watch_note,
-            *[deal_row(n) for n in range(1, 9)],
+            {"type": "heading", "heading": "Watch list", "icon": "mdi:tag-heart-outline"},
+            watch_head,
+            {"type": "entities", "card_mod": {"style": f"ha-card {{ {CARD_BASE} }}"},
+             "entities": [{"entity": "text.grocery_saver_add_to_watch_list", "name": "Watch: milk 2L, eggs…", "icon": "mdi:eye-plus-outline"}]},
             {"type": "grid", "columns": 2, "square": False, "cards": [
-                pill("mdi:playlist-plus", "Watch my shopping list", "grocery_saver.watch_from_list"),
+                pill("mdi:playlist-plus", "Add my list", "grocery_saver.watch_from_list"),
                 pill("mdi:refresh", "Check now", "grocery_saver.refresh_watch"),
             ]},
-            {"type": "todo-list", "entity": "todo.grocery_saver_watch_list", "hide_completed": True,
-             "card_mod": {"style": f"ha-card {{ {CARD_BASE} }}"}},
-            {"type": "markdown", "text_only": True,
-             "content": "<small>Tick an item to stop watching it. Each item shows its cheapest store and price from the last check.</small>"},
+            *[{**watch_row(n), "visibility": [{"condition": "numeric_state", "entity": "todo.grocery_saver_watch_list", "above": n - 0.5}]}
+              for n in range(1, 41)],
+            watch_note,
         ]},
         {"type": "grid", "cards": [{"type": "heading", "heading": "Where to buy", "icon": "mdi:store-marker-outline"}, where_to_buy]},
         {"type": "grid", "cards": [

@@ -130,6 +130,17 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
     async def _add_suggestion(c, d):
         return {"added": await c.async_add_suggestion(d["index"] - 1, d["qty"])}
 
+    async def _watch_add(c, d):
+        for item in _items(d["items"]):
+            c.watch_add(item)
+
+    async def _watch_remove(c, d):
+        key = d["item"].strip().lower()
+        uids = [w["uid"] for w in c.watch if key in (w["uid"].lower(), w["summary"].lower())]
+        if not uids:
+            raise ValueError(f"{d['item']} isn't on the watch list")
+        c.watch_remove(uids)
+
     ITEM = vol.Required("item")
     for name, fn, schema, resp in [
         ("add_items", _add_items, {vol.Required("items"): vol.Any(cv.string, [cv.string]),
@@ -142,6 +153,8 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
         ("set_note", lambda c, d: c.async_set_note(d["item"], d.get("note", "")), {ITEM: cv.string, vol.Optional("note", default=""): cv.string}, False),
         ("edit_item", lambda c, d: c.async_edit(d.get("item") or None), {vol.Optional("item"): vol.Any(None, cv.string)}, False),
         ("clear_ticked", lambda c, d: c.async_clear_done(), {}, False),
+        ("watch_add", _watch_add, {vol.Required("items"): vol.Any(cv.string, [cv.string])}, False),
+        ("watch_remove", _watch_remove, {ITEM: cv.string}, False),
         ("add_suggestion", _add_suggestion, {vol.Required("index"): vol.All(vol.Coerce(int), vol.Range(min=1)),
                                              vol.Optional("qty", default=1): vol.All(vol.Coerce(int), vol.Range(min=1, max=99))}, True),
     ]:

@@ -14,7 +14,8 @@ from .coordinator import GrocerySaverCoordinator
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_entities: AddEntitiesCallback) -> None:
-    async_add_entities([ProductSearch(entry.runtime_data, entry), QuickAdd(entry.runtime_data, entry)])
+    async_add_entities([ProductSearch(entry.runtime_data, entry), QuickAdd(entry.runtime_data, entry),
+                        WatchAdd(entry.runtime_data, entry)])
 
 
 class ProductSearch(CoordinatorEntity[GrocerySaverCoordinator], TextEntity):
@@ -76,5 +77,24 @@ class QuickAdd(CoordinatorEntity[GrocerySaverCoordinator], TextEntity):
         if items:
             await self.coordinator.async_add_items(items)
         # Clear the box so it's ready for the next thing.
+        self._value = ""
+        self.async_write_ha_state()
+
+
+class WatchAdd(QuickAdd):
+    """Type "milk 2L, eggs" to start watching their prices."""
+
+    _attr_name = "Add to watch list"
+    _attr_icon = "mdi:eye-plus-outline"
+
+    def __init__(self, coordinator: GrocerySaverCoordinator, entry: ConfigEntry) -> None:
+        super().__init__(coordinator, entry)
+        self._attr_unique_id = f"{entry.entry_id}_watch_add"
+
+    async def async_set_value(self, value: str) -> None:
+        from .shopping import split_items
+
+        for item in split_items(value):
+            self.coordinator.watch_add(item)
         self._value = ""
         self.async_write_ha_state()

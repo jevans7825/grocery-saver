@@ -234,6 +234,35 @@ class GrocerySaverCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 added += 1
         return added
 
+    def watch_view(self) -> list[dict[str, Any]]:
+        """Watch list rows for the dashboard: deals first, then by name, not-found last."""
+        rows = {r["item"].lower(): r for r in self.watch_result.get("rows", [])}
+        out = []
+        for w in self.watch:
+            r = rows.get(parse_item(w["summary"]).query.lower())
+            best = (r or {}).get("best")
+            deal = (r or {}).get("deal")
+            show = deal or best
+            out.append({
+                "uid": w["uid"], "item": w["summary"],
+                "status": "checking" if r is None else ("priced" if best else "not_found"),
+                "store": STORE_NAMES.get(show["store"], show["store"]) if show else None,
+                "store_key": show["store"] if show else None,
+                "price": show["price"] if show else None, "unit": show.get("unit") if show else None,
+                "name": show["name"] if show else None, "image": show.get("image") if show else None,
+                "product_id": show.get("product_id") if show else None,
+                "similar": bool(show and (show.get("similar") or show.get("size_note"))),
+                "size_note": show.get("size_note") if show else None,
+                "verdict": deal["verdict"] if deal else (show or {}).get("verdict"),
+                "usual": (deal or {}).get("usual"), "saving": (deal or {}).get("saving"),
+                "reason": (deal or {}).get("reason"),
+                "prices": {s: round(e["price"], 2) for s, e in ((r or {}).get("prices") or {}).items()},
+            })
+        rank = {"great": 0, "good": 1}
+        out.sort(key=lambda x: (rank.get(x["verdict"] if x.get("saving") is not None else "", 2),
+                                x["status"] != "priced", x["item"].lower()))
+        return out
+
     def _recount_watch(self) -> None:
         rows = self.watch_result.get("rows", [])
         self.watch_result["deals"] = sorted(
@@ -280,15 +309,17 @@ class GrocerySaverCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             return
         if only is None:
             self.watch_running = True
+            self._watch_changed()
         try:
             todo = [w for w in self.watch if only is None or w["summary"].lower() in only]
             fails = {s: 0 for s in self.stores}
             today = dt_util.now().date().isoformat()
-            rows = {r["item"].lower(): r for r in self.watch_result.get("rows", [])}
+            new_rows: dict[str, Any] = {}
             for w in todo:
                 item = parse_item(w["summary"])
-                for store, pid in self._pins.get(w["summary"].lower(), {}).items():
-                    item.pins.setdefault(store, pid)
+                for key in (w["summary"].lower(), item.query.lower()):
+                    for store, pid in self._pins.get(key, {}).items():
+                        item.pins.setdefault(store, pid)
                 found = await asyncio.gather(*(self._products(s, item.query, fails) for s in self.stores))
                 row: dict[str, Any] = {"item": item.query, "prices": {}, "fake": []}
                 best = None
@@ -314,7 +345,12 @@ class GrocerySaverCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     d = min(good, key=lambda e: e["price"])
                     row["deal"] = {"item": item.query, **d, "saving": round((d.get("usual") or d["price"]) - d["price"], 2)}
                 row["best"] = best
-                rows[item.query.lower()] = row
+                row["checked"] = dt_util.now().isoformat()
+                new_rows[item.query.lower()] = row
+            # Merge into the rows as they are NOW: several single-item checks can
+            # run at once (adding items quickly), so don't overwrite each other.
+            rows = {r["item"].lower(): r for r in self.watch_result.get("rows", [])}
+            rows.update(new_rows)
             watched = {w["summary"].lower() for w in self.watch}
             self.watch_result["rows"] = [r for k, r in rows.items() if k in watched]
             if only is None:

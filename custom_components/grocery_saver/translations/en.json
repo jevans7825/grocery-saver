@@ -284,6 +284,26 @@
           "description": "Path to the receipt photo on the HA machine (must be in an allowed folder)."
         }
       }
+    },
+    "watch_add": {
+      "name": "Watch items",
+      "description": "Start watching the price of one or more items.",
+      "fields": {
+        "items": {
+          "name": "Items",
+          "description": "A list, or one line separated by commas."
+        }
+      }
+    },
+    "watch_remove": {
+      "name": "Stop watching",
+      "description": "Remove an item from the watch list.",
+      "fields": {
+        "item": {
+          "name": "Item",
+          "description": "Item name or id."
+        }
+      }
     }
   },
   "entity": {}
