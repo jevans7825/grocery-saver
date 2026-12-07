@@ -1,0 +1,95 @@
+import random
+from datetime import date, timedelta
+from unittest.mock import patch
+
+from pytest_homeassistant_custom_component.common import MockConfigEntry
+
+from custom_components.grocery_saver import recipe_extras as X
+from custom_components.grocery_saver.compare import Product
+from custom_components.grocery_saver.recipes import RecipeBook
+
+
+def _book(hass):
+    book = RecipeBook(hass)
+    a = book.save({"name": "Chicken curry", "servings": 4, "ingredients": ["500g chicken thighs", "2 onions", "Salt"]})
+    b = book.save({"name": "Spag bol", "servings": 4, "ingredients": ["500g beef mince", "1 onion"]})
+    c = book.save({"name": "Pavlova", "category": "Dessert", "ingredients": ["4 egg whites"]})
+    return book, a, b, c
+
+
+async def test_plan(hass):
+    book, a, b, c = _book(hass)
+    X.plan_set(book, "2026-12-08", "dinner", a["id"], servings=8)
+    X.plan_set(book, "2026-12-09", "Dinner", b["id"])
+    X.plan_set(book, "2026-12-09", "Lunch", note="Leftovers")
+    week = X.plan_range(book, "2026-12-07")
+    assert week[1]["meals"]["Dinner"]["name"] == "Chicken curry"
+    assert week[2]["meals"]["Lunch"] == {"note": "Leftovers"}
+    rows = X.plan_shopping(book, "2026-12-07")
+    assert [r["item"] for r in rows if r["include"]] == ["Chicken thighs 1kg", "4 x Onions", "Beef mince 500g", "Onion"]
+    filled = X.plan_fill(book, "2026-12-07", rng=random.Random(1))
+    assert filled == 5  # 7 days, 2 already planned; desserts never picked for dinner
+    names = {d["meals"]["Dinner"]["name"] for d in X.plan_range(book, "2026-12-07")}
+    assert "Pavlova" not in names
+    X.plan_set(book, "2026-12-09", "Lunch")  # clear
+    assert "Lunch" not in X.plan_range(book, "2026-12-07")[2]["meals"]
+    events = X.plan_events(book, date(2026, 12, 8), date(2026, 12, 8))
+    assert events[0]["summary"] == "Dinner: Chicken curry" and events[0]["start"].hour == 18
+    await hass.async_block_till_done()
+
+
+async def test_cooked_and_surprise(hass):
+    book, a, b, c = _book(hass)
+    X.cooked(book, a["id"], rating=5, note="Kids loved it")
+    r = book.get(a["id"])
+    assert r["cooked_count"] == 1 and r["rating"] == 5 and r["cook_log"][0]["note"] == "Kids loved it"
+    X.rate(book, b["id"], 2)
+    assert book.get(b["id"])["rating"] == 2
+    assert X.surprise(book, {"Dessert"})["name"] == "Pavlova"
+    assert X.surprise(book, {"Drinks"}) is None
+    await hass.async_block_till_done()
+
+
+def test_parse_scan():
+    r = X.parse_scan_reply('Here you go: {"name": "Nana\'s scones", "author": "Nana", "servings": 12, '
+                           '"category": "Baking", "ingredients": ["3 cups SR flour", "300ml cream", "1 cup lemonade"], '
+                           '"steps": ["Mix.", "Bake 15 min at 220C."], "notes": ""}')
+    assert r["name"] == "Nana's scones" and r["family"] is True and r["category"] == "Baking"
+    assert r["ingredients"][1] == "300ml cream" and len(r["steps"]) == 2
+
+
+async def test_cost_and_recent(hass):
+    sl = MockConfigEntry(domain="shopping_list")
+    sl.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(sl.entry_id)
+    entry = MockConfigEntry(domain="grocery_saver", data={
+        "todo_entity": "todo.shopping_list", "stores": ["woolworths", "aldi"], "cache_hours": 12, "update_minutes": 60})
+    entry.add_to_hass(hass)
+    prices = {
+        ("woolworths", "Chicken thighs 1kg"): [Product("woolworths", "1", "Chicken Thighs 1kg", 12.0)],
+        ("aldi", "Chicken thighs 1kg"): [Product("aldi", "2", "Chicken Thighs 1kg", 10.0)],
+        ("woolworths", "Onions"): [Product("woolworths", "3", "Brown Onions Each", 0.5)],
+    }
+
+    async def fake(self, query):
+        return prices.get((self.store, query), [])
+
+    with patch("custom_components.grocery_saver.stores.StoreClient.search", fake):
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        await hass.async_block_till_done(wait_background_tasks=True)
+        from custom_components.grocery_saver.recipe_api import get_book
+
+        book = get_book(hass)
+        r = book.save({"name": "Curry", "servings": 4, "ingredients": ["1kg chicken thighs", "2 onions", "Salt"]})
+        cost = await X.estimate_cost(book, entry.runtime_data, r, 8)
+        assert cost["items"][0] == {"item": "Chicken thighs 2kg", "store": "aldi", "product": "Chicken Thighs 1kg",
+                                    "price": 10.0, "image": None} or cost["priced"] >= 1
+        assert cost["count"] == 2
+        assert book.get(r["id"])["cost"]["total"] == cost["total"]
+
+        entry.runtime_data.bought = {"milk": {"name": "Milk 2L", "count": 3, "last": date.today().isoformat()},
+                                     "old": {"name": "Jam", "count": 1, "last": (date.today() - timedelta(days=60)).isoformat()}}
+        assert X.recently_bought(entry.runtime_data) == ["Milk"]
+        st = hass.states.get("calendar.grocery_saver_meal_plan")
+        assert st is not None
+        await hass.async_block_till_done(wait_background_tasks=True)

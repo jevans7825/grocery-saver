@@ -1,0 +1,348 @@
+"""Recipes extras: meal plan, cost per recipe, scanning a recipe photo, cooking log, pantry guess."""
+
+from __future__ import annotations
+
+import asyncio
+import base64
+from datetime import date, timedelta
+import json
+import logging
+from pathlib import Path
+import random
+import re
+import time
+from typing import Any
+import uuid
+
+from homeassistant.core import HomeAssistant
+from homeassistant.util import dt as dt_util
+
+from .recipes import CATEGORIES, RecipeBook, RecipeError, _drop_qty, normalise
+
+_LOGGER = logging.getLogger(__name__)
+
+MEALS = ["Breakfast", "Lunch", "Dinner"]
+MEAL_TIMES = {"Breakfast": (7, 30), "Lunch": (12, 0), "Dinner": (18, 0)}
+
+
+def _day(value: str) -> str:
+    try:
+        return date.fromisoformat(str(value)[:10]).isoformat()
+    except ValueError as err:
+        raise RecipeError(f"Not a date: {value}") from err
+
+
+# ------------------------------------------------------------------ meal plan
+
+
+def plan_range(book: RecipeBook, start: str, days: int = 7) -> list[dict[str, Any]]:
+    """The plan for `days` days from `start`, with recipe names and pictures."""
+    first = date.fromisoformat(_day(start))
+    out = []
+    for i in range(days):
+        d = (first + timedelta(days=i)).isoformat()
+        meals = {}
+        for meal, entry in (book.plan.get(d) or {}).items():
+            r = book.recipes.get(entry.get("recipe_id"))
+            if r:
+                meals[meal] = {"recipe_id": r["id"], "name": r["name"], "image": r.get("image"),
+                               "category": r.get("category"), "servings": entry.get("servings") or r.get("servings")}
+            elif entry.get("note"):
+                meals[meal] = {"note": entry["note"]}
+        out.append({"date": d, "meals": meals})
+    return out
+
+
+def plan_set(book: RecipeBook, day: str, meal: str, recipe_id: str | None = None,
+             servings: int | None = None, note: str | None = None) -> None:
+    day = _day(day)
+    meal = meal.title()
+    if meal not in MEALS:
+        raise RecipeError(f"Meal must be one of {', '.join(MEALS)}")
+    slots = book.plan.setdefault(day, {})
+    if recipe_id:
+        recipe = book.get(recipe_id)
+        slots[meal] = {"recipe_id": recipe["id"], "servings": servings or recipe.get("servings")}
+    elif note:
+        slots[meal] = {"note": note.strip()[:80]}
+    else:
+        slots.pop(meal, None)
+    if not slots:
+        book.plan.pop(day, None)
+    # Forget plans older than 8 weeks.
+    cutoff = (dt_util.now().date() - timedelta(weeks=8)).isoformat()
+    for d in [d for d in book.plan if d < cutoff]:
+        del book.plan[d]
+    book._save()
+
+
+def _score(recipe: dict[str, Any], today: date) -> float:
+    """Higher = better pick for "Surprise me": well rated, not cooked lately, favourites."""
+    score = 1.0 + (recipe.get("rating") or 3) / 2
+    if recipe.get("favourite"):
+        score += 1
+    last = recipe.get("last_cooked")
+    if last:
+        try:
+            ago = (today - date.fromisoformat(last)).days
+        except ValueError:
+            ago = 99
+        score *= min(1.0, max(0.1, ago / 14))
+    return score
+
+
+def surprise(book: RecipeBook, categories: set[str] | None = None, exclude: set[str] | None = None,
+             rng: random.Random | None = None) -> dict[str, Any] | None:
+    rng = rng or random.Random()
+    today = dt_util.now().date()
+    pool = [r for r in book.recipes.values()
+            if (not categories or r.get("category") in categories) and r["id"] not in (exclude or set())]
+    if not pool:
+        return None
+    return rng.choices(pool, weights=[_score(r, today) for r in pool], k=1)[0]
+
+
+def plan_fill(book: RecipeBook, start: str, days: int = 7, meal: str = "Dinner",
+              rng: random.Random | None = None) -> int:
+    """Fill the empty `meal` slots of the week with surprise picks (no repeats)."""
+    week = plan_range(book, start, days)
+    used = {m["recipe_id"] for d in week for m in d["meals"].values() if m.get("recipe_id")}
+    cats = {"Lunch", "Dinner"} if meal in ("Lunch", "Dinner") else {meal}
+    filled = 0
+    for d in week:
+        if meal in d["meals"]:
+            continue
+        pick = surprise(book, cats, used, rng) or surprise(book, cats, None, rng)
+        if not pick:
+            break
+        used.add(pick["id"])
+        book.plan.setdefault(d["date"], {})[meal] = {"recipe_id": pick["id"], "servings": pick.get("servings")}
+        filled += 1
+    if filled:
+        book._save()
+    return filled
+
+
+def plan_shopping(book: RecipeBook, start: str, days: int = 7) -> list[dict[str, Any]]:
+    """Everything the planned meals need, per recipe, scaled to the planned serves."""
+    rows = []
+    for d in plan_range(book, start, days):
+        for meal, m in d["meals"].items():
+            if not m.get("recipe_id"):
+                continue
+            recipe = book.recipes[m["recipe_id"]]
+            for row in book.shopping_preview(recipe, m.get("servings")):
+                rows.append({**row, "recipe": recipe["name"], "date": d["date"], "meal": meal})
+    return rows
+
+
+def plan_events(book: RecipeBook, start: date, end: date) -> list[dict[str, Any]]:
+    """Planned meals as timed events (for the calendar)."""
+    tz = dt_util.get_default_time_zone()
+    out = []
+    d = start
+    while d <= end:
+        for meal, entry in sorted((book.plan.get(d.isoformat()) or {}).items(),
+                                  key=lambda kv: MEALS.index(kv[0]) if kv[0] in MEALS else 9):
+            r = book.recipes.get(entry.get("recipe_id"))
+            title = r["name"] if r else entry.get("note")
+            if not title:
+                continue
+            h, mi = MEAL_TIMES.get(meal, (18, 0))
+            from datetime import datetime
+
+            begin = datetime(d.year, d.month, d.day, h, mi, tzinfo=tz)
+            out.append({"meal": meal, "summary": f"{meal}: {title}", "start": begin, "end": begin + timedelta(hours=1),
+                        "recipe_id": r["id"] if r else None, "name": title,
+                        "description": ", ".join(r.get("ingredients", [])[:12]) if r else ""})
+        d += timedelta(days=1)
+    return out
+
+
+# ------------------------------------------------------------------ cooking log
+
+
+def cooked(book: RecipeBook, recipe_id: str, rating: int | None = None, note: str | None = None) -> dict[str, Any]:
+    recipe = book.get(recipe_id)
+    today = dt_util.now().date().isoformat()
+    recipe["cooked_count"] = int(recipe.get("cooked_count") or 0) + 1
+    recipe["last_cooked"] = today
+    if rating:
+        recipe["rating"] = max(1, min(5, int(rating)))
+    if note and note.strip():
+        log = recipe.setdefault("cook_log", [])
+        log.insert(0, {"date": today, "note": note.strip()[:300], "rating": recipe.get("rating")})
+        del log[20:]
+    book._save()
+    return recipe
+
+
+def rate(book: RecipeBook, recipe_id: str, rating: int) -> dict[str, Any]:
+    recipe = book.get(recipe_id)
+    recipe["rating"] = max(0, min(5, int(rating))) or None
+    book._save()
+    return recipe
+
+
+# ------------------------------------------------------------------ pantry guess
+
+
+def recently_bought(coordinator, days: int = 14) -> list[str]:
+    """Things bought in the last `days` days (ticked off the list or on a scanned receipt)."""
+    if coordinator is None:
+        return []
+    cutoff = (dt_util.now().date() - timedelta(days=days)).isoformat()
+    rows = [b for b in getattr(coordinator, "bought", {}).values() if (b.get("last") or "") >= cutoff]
+    rows.sort(key=lambda b: b.get("last") or "", reverse=True)
+    seen, out = set(), []
+    for b in rows:
+        name = re.sub(r"\s+\d+(?:\.\d+)?\s*(?:g|kg|ml|l|pk|pack)\b", "", b.get("name", ""), flags=re.I).strip()
+        if name and name.lower() not in seen:
+            seen.add(name.lower())
+            out.append(name)
+    return out[:60]
+
+
+# ------------------------------------------------------------------ cost
+
+
+async def estimate_cost(book: RecipeBook, coordinator, recipe: dict[str, Any],
+                        servings: int | None = None) -> dict[str, Any]:
+    """Price each ingredient at every store (cached prices first) and add up whole packs."""
+    from .compare import parse_item, pick_product
+
+    if coordinator is None:
+        raise RecipeError("Grocery Saver is not set up")
+    serves = servings or recipe.get("servings")
+    rows = [r for r in book.shopping_preview(recipe, servings) if r["include"]]
+    stores = list(coordinator.stores)
+    fails = {s: 0 for s in stores}
+    items, unpriced = [], []
+    per_store = {s: {"total": 0.0, "priced": 0} for s in stores}
+    for row in rows:
+        li = parse_item(row["item"])
+        results = await asyncio.gather(*(coordinator._products(s, li.query, fails) for s in stores))
+        best = None
+        for s, res in zip(stores, results):
+            p = pick_product(li, res or [], s)
+            if p is None or not p.price:
+                continue
+            per_store[s]["total"] += p.price * li.qty
+            per_store[s]["priced"] += 1
+            if best is None or p.price < best.price:
+                best = p
+        if best is None:
+            unpriced.append(row["item"])
+            continue
+        items.append({"item": row["item"], "store": best.store, "product": best.name,
+                      "price": round(best.price * li.qty, 2), "image": best.image})
+    total = round(sum(i["price"] for i in items), 2)
+    result = {
+        "total": total, "servings": serves, "per_serve": round(total / serves, 2) if serves else None,
+        "items": items, "unpriced": unpriced, "priced": len(items), "count": len(rows),
+        "stores": {s: {"total": round(v["total"], 2), "priced": v["priced"]} for s, v in per_store.items()},
+        "at": time.time(),
+    }
+    coordinator._save()  # price cache
+    if recipe.get("id") in book.recipes:
+        book.recipes[recipe["id"]]["cost"] = {k: result[k] for k in ("total", "servings", "per_serve", "priced",
+                                                                     "count", "at")}
+        book._save()
+    return result
+
+
+# ------------------------------------------------------------------ scanning a recipe photo
+
+SCAN_PROMPT = """This photo shows a recipe (a handwritten card, a cookbook page or a printout).
+Copy it out exactly. Reply with ONLY a JSON object, no other text:
+{"name": "...", "author": "who the recipe is from if written, else empty",
+ "servings": number or null, "prep_minutes": number or null, "cook_minutes": number or null,
+ "category": one of "Breakfast","Lunch","Dinner","Dessert","Baking","Snacks","Sides","Drinks",
+ "ingredients": ["one ingredient per entry, with its amount, as written"],
+ "steps": ["one method step per entry, in order"],
+ "notes": "any tips or extra notes, else empty"}
+If there is more than one recipe, copy the main one. Keep the original wording, fix only obvious spelling."""
+
+
+def parse_scan_reply(text: str) -> dict[str, Any]:
+    m = re.search(r"\{.*\}", text or "", re.S)
+    if not m:
+        raise RecipeError("The AI couldn't find a recipe in that photo")
+    try:
+        data = json.loads(m.group())
+    except ValueError as err:
+        raise RecipeError("The AI's answer wasn't readable, try again") from err
+    if data.get("category") not in CATEGORIES:
+        data.pop("category", None)
+    recipe = normalise({**data, "family": True})
+    if not recipe["ingredients"] and not recipe["steps"]:
+        raise RecipeError("No ingredients or method found in that photo")
+    return recipe
+
+
+def _ai_backend(hass: HomeAssistant) -> tuple[str, str] | None:
+    providers = [e for e in hass.config_entries.async_entries("llmvision")
+                 if e.title != "LLM Vision Settings" and not e.disabled_by]
+    providers.sort(key=lambda e: 0 if re.search(r"claude|anthropic|openai|gpt|gemini", e.title, re.I) else 1)
+    if providers:
+        return ("llmvision", providers[0].entry_id)
+    tasks = hass.states.async_entity_ids("ai_task")
+    if tasks:
+        return ("ai_task", tasks[0])
+    return None
+
+
+async def scan_photo(hass: HomeAssistant, image_b64: str) -> dict[str, Any]:
+    """Read a recipe from a photo with the AI already set up in HA (not saved yet)."""
+    if "," in image_b64[:100]:
+        image_b64 = image_b64.split(",", 1)[1]
+    try:
+        raw = base64.b64decode(image_b64, validate=False)
+    except (ValueError, TypeError) as err:
+        raise RecipeError("That file isn't an image") from err
+    if len(raw) < 1000:
+        raise RecipeError("That image is empty")
+    backend = _ai_backend(hass)
+    if backend is None:
+        raise RecipeError("No AI found to read photos. Set up LLM Vision or an AI Task integration in HA.")
+    base = hass.config.media_dirs.get("local") or hass.config.path("media")
+    folder = Path(base) / "grocery_saver_recipes"
+    fname = f"recipe-{time.strftime('%Y%m%d-%H%M%S')}-{uuid.uuid4().hex[:4]}.jpg"
+
+    def _write() -> Path:
+        folder.mkdir(parents=True, exist_ok=True)
+        path = folder / fname
+        path.write_bytes(raw)
+        return path
+
+    path = await hass.async_add_executor_job(_write)
+    kind, target = backend
+    try:
+        if kind == "llmvision":
+            resp = await hass.services.async_call(
+                "llmvision", "image_analyzer",
+                {"provider": target, "message": SCAN_PROMPT, "image_file": str(path), "max_tokens": 3000,
+                 "target_width": 1800, "include_filename": False},
+                blocking=True, return_response=True)
+            text = (resp or {}).get("response_text", "")
+        else:
+            resp = await hass.services.async_call(
+                "ai_task", "generate_data",
+                {"task_name": "Read recipe photo", "instructions": SCAN_PROMPT, "entity_id": target,
+                 "attachments": [{"media_content_id": f"media-source://media_source/local/grocery_saver_recipes/{fname}",
+                                  "media_content_type": "image/jpeg"}]},
+                blocking=True, return_response=True)
+            data = (resp or {}).get("data", "")
+            text = data if isinstance(data, str) else json.dumps(data)
+    except RecipeError:
+        raise
+    except Exception as err:  # noqa: BLE001 - AI integrations raise all sorts
+        _LOGGER.warning("Reading recipe photo failed: %s", err)
+        raise RecipeError(f"The AI couldn't read it: {err}") from err
+    recipe = parse_scan_reply(text)
+    recipe["photo"] = fname
+    return recipe
+
+
+__all__ = ["MEALS", "plan_range", "plan_set", "plan_fill", "plan_shopping", "plan_events", "surprise", "cooked",
+           "rate", "recently_bought", "estimate_cost", "scan_photo", "parse_scan_reply", "_drop_qty"]

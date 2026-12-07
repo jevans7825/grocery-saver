@@ -322,6 +322,20 @@
           "description": "Also search TheMealDB."
         }
       }
+    },
+    "meal_plan_to_shopping_list": {
+      "name": "Meal plan to shopping list",
+      "description": "Add every planned meal's ingredients (salt, water etc. skipped) to the shopping list, merged.",
+      "fields": {
+        "start": {
+          "name": "From",
+          "description": "First day (default today)."
+        },
+        "days": {
+          "name": "Days",
+          "description": "How many days."
+        }
+      }
     }
   },
   "entity": {}
