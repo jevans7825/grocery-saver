@@ -9,7 +9,7 @@ from custom_components.grocery_saver.compare import Product
 from custom_components.grocery_saver.receipts import compare_item, parse_ai_reply, query_for, store_key, summarise
 
 AI_REPLY = "```json\n" + json.dumps({
-    "store": "ALDI Stores Bankstown Airport", "date": "2026-12-07", "total": 30.27,
+    "store": "ALDI Stores Sampletown", "date": "2026-12-07", "total": 30.27,
     "items": [
         {"text": "QuiltonTletPpr18pk", "name": "Quilton Toilet Paper 18 Pack", "brand": "Quilton",
          "search": "toilet paper 18 pack", "qty": 1, "price": 10.29},

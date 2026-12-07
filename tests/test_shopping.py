@@ -192,18 +192,18 @@ async def test_several_lists(hass):
         assert ("Bread", "needs_action") in await _items(hass)
         assert hass.states.get("select.grocery_saver_showing_list").state == "Movie night"
         # "mine" makes a personal list for whoever asks
-        user = await hass.auth.async_create_user("Jayson Evans")
+        user = await hass.auth.async_create_user("Alex Example")
         res = await hass.services.async_call(gs, "show_list", {"list": "mine"}, blocking=True, return_response=True,
                                              context=Context(user_id=user.id))
-        assert res == {"list": "Jayson's list"}
+        assert res == {"list": "Alex's list"}
         await hass.async_block_till_done()
-        assert hass.states.get("todo.jayson_s_list") is not None
+        assert hass.states.get("todo.alex_s_list") is not None
         st = hass.states.get("sensor.grocery_saver_shop_mode")
         assert st.attributes["list_owner"] == user.id
         # Lists can be deleted, and a deleted personal list isn't made again on restart
-        await hass.services.async_call(gs, "delete_list", {"list": "Jayson's list"}, blocking=True, return_response=True)
+        await hass.services.async_call(gs, "delete_list", {"list": "Alex's list"}, blocking=True, return_response=True)
         await hass.async_block_till_done()
-        assert hass.states.get("todo.jayson_s_list") is None
+        assert hass.states.get("todo.alex_s_list") is None
         coord = hass.config_entries.async_entries("grocery_saver")[0].runtime_data
         assert coord.book.skip_owners == [user.id]
         assert hass.states.get("select.grocery_saver_showing_list").state == "Main list"
