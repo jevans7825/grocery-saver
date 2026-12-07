@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from datetime import timedelta
 import logging
 import time
@@ -132,10 +133,11 @@ class GrocerySaverCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         fails = {s: 0 for s in self.stores}
         matches: dict[str, dict[str, Product | None]] = {}
         for item in items:
-            matches[item.raw] = {}
-            for store in self.stores:
-                products = await self._products(store, item.query, fails)
-                matches[item.raw][store] = pick_product(item, products or [], store)
+            # Stores are searched in parallel; each store paces its own requests.
+            found = await asyncio.gather(*(self._products(s, item.query, fails) for s in self.stores))
+            matches[item.raw] = {
+                s: pick_product(item, products or [], s) for s, products in zip(self.stores, found)
+            }
 
         # Drop cache entries for things no longer on the list and long expired.
         cutoff = time.time() - max(self.cache_seconds, 86400) * 7

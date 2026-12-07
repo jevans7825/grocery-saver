@@ -33,7 +33,7 @@ async def test_templates_render(hass):
     entry.add_to_hass(hass)
     with patch("custom_components.grocery_saver.stores.StoreClient.search", fake_search):
         assert await hass.config_entries.async_setup(entry.entry_id)
-        await hass.async_block_till_done()
+        await hass.async_block_till_done(wait_background_tasks=True)
     view = yaml.safe_load(open(pathlib.Path(__file__).parents[1] / "dashboard" / "grocery-view.yaml"))
     for src in _contents(view, []):
         if "{{" not in src and "{%" not in src:

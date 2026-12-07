@@ -38,7 +38,7 @@ async def test_setup_and_sensors(hass):
     entry.add_to_hass(hass)
     with patch("custom_components.grocery_saver.stores.StoreClient.search", fake_search):
         assert await hass.config_entries.async_setup(entry.entry_id)
-        await hass.async_block_till_done()
+        await hass.async_block_till_done(wait_background_tasks=True)
 
         split = hass.states.get("sensor.grocery_saver_cheapest_split_total")
         assert split is not None, [s.entity_id for s in hass.states.async_all("sensor")]

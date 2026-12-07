@@ -108,6 +108,14 @@ FORM_WORDS = {
 }
 
 
+# Extra words rejected when the list item is a single word, so "milk" doesn't
+# match "milk chocolate" and "nutella" doesn't match "Nutella B-ready biscuits".
+SINGLE_WORD_FORM_WORDS = {
+    "biscuit", "biscuits", "cookie", "cookies", "chocolate", "cereal", "drink", "drinks",
+    "milk", "cream", "crackers", "wafer", "wafers", "ready", "pods", "capsules", "bites",
+}
+
+
 def _is_size(token: str) -> bool:
     return any(ch.isdigit() for ch in token)
 
@@ -128,6 +136,8 @@ def match_score(query: str, product_name: str) -> float:
             return 0.0
     qwords = set(tokens) | {t[:-1] for t in tokens if t.endswith("s")} | {t + "s" for t in tokens}
     if any(w in FORM_WORDS and w not in qwords for w in words):
+        return 0.0
+    if len(tokens) == 1 and any(w in SINGLE_WORD_FORM_WORDS and w not in qwords for w in words):
         return 0.0
     hits = sum(1 for t in tokens if _token_in(t, words, text))
     return hits / len(tokens)

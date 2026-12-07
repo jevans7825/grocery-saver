@@ -56,6 +56,9 @@ def test_live_mismatches():
     assert c.pick_product(eggs, [P("aldi","1","Cucina Free Range Egg Pappardelle 375g",4.49)], "aldi") is None
     assert c.pick_product(eggs, [P("aldi","2","Lodge Farm Free Range Eggs 12 Pack 700g",6.29)], "aldi").product_id == "2"
     assert c.match_score("Tim Tam original", "Arnott's Tim Tam Original Chocolate Biscuits 200g") == 1
+    assert c.match_score("nutella", "Nutella B Ready Biscuit 6 pack") == 0
+    assert c.match_score("nutella", "Ferrero Nutella 400g") == 1
+    assert c.match_score("milk", "Cadbury Dairy Milk Chocolate 180g") == 0
     # 4+ words may miss one non-size word
     item = c.parse_item("Dairy farmers full cream milk 2L")
     assert c.pick_product(item, [P("coles","3","Dairy Farmers Full Milk 2L",4.7)], "coles") is not None

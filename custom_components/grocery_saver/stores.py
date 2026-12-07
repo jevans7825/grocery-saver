@@ -43,6 +43,7 @@ def _slug(text: str) -> str:
 class StoreClient:
     store = ""
     max_parallel = 2
+    delay = 0.5  # seconds to wait after each request, to stay polite
 
     def __init__(self, session: aiohttp.ClientSession) -> None:
         self.session = session
@@ -58,6 +59,8 @@ class StoreClient:
                 raise StoreError(f"{self.store}: {type(err).__name__} {err}") from err
             except (KeyError, TypeError, ValueError) as err:
                 raise StoreError(f"{self.store}: unexpected response ({err})") from err
+            finally:
+                await asyncio.sleep(self.delay)
 
     async def _search(self, query: str) -> list[Product]:  # pragma: no cover
         raise NotImplementedError
@@ -133,20 +136,47 @@ class Woolworths(StoreClient):
 class Coles(StoreClient):
     store = "coles"
     base = "https://www.coles.com.au"
+    # Coles' bot check trips on bursts, so go one at a time and slowly.
+    max_parallel = 1
+    delay = 3.0
     _next_re = re.compile(r'<script id="__NEXT_DATA__"[^>]*>(.*?)</script>', re.S)
 
-    async def _search(self, query: str) -> list[Product]:
+    def __init__(self, session: aiohttp.ClientSession) -> None:
+        super().__init__(session)
+        self._warm = False
+
+    async def _warm_up(self) -> None:
         headers = {**BROWSER_HEADERS, "Accept": "text/html,application/xhtml+xml"}
+        async with self.session.get(self.base + "/", headers=headers, timeout=TIMEOUT) as r:
+            await r.read()
+        self._warm = True
+
+    async def _fetch(self, query: str) -> str | None:
+        headers = {
+            **BROWSER_HEADERS,
+            "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+            "Referer": self.base + "/",
+        }
         url = f"{self.base}/search/products?q={quote(query)}"
         async with self.session.get(url, headers=headers, timeout=TIMEOUT) as r:
             text = await r.text()
-            if r.status != 200:
+            if r.status not in (200, 403, 429):
                 raise StoreError(f"coles: HTTP {r.status}")
         m = self._next_re.search(text)
-        if not m:
-            # Imperva's bot check returns a small page without the data.
+        return m.group(1) if m else None
+
+    async def _search(self, query: str) -> list[Product]:
+        if not self._warm:
+            await self._warm_up()
+        raw = await self._fetch(query)
+        if raw is None:
+            # Imperva's bot check returned a page without data: back off, retry once.
+            await asyncio.sleep(15)
+            await self._warm_up()
+            raw = await self._fetch(query)
+        if raw is None:
             raise StoreError("coles: blocked by bot check (no page data)")
-        data = json.loads(m.group(1))
+        data = json.loads(raw)
         results = data["props"]["pageProps"]["searchResults"]["results"]
         out: list[Product] = []
         for p in results:
