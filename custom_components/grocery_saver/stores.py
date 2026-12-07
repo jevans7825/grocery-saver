@@ -215,7 +215,7 @@ class Aldi(StoreClient):
             cmp_ = cls._cmp.search(chunk)
             was = cls._was.search(chunk)
             clean = lambda s: htmllib.unescape(re.sub(r"<[^>]+>", "", s)).strip()  # noqa: E731
-            full = " ".join(x for x in ((clean(brand.group(1)).title() if brand else ""), clean(name.group(1))) if x)
+            full = " ".join(x for x in ((" ".join(w[:1].upper() + w[1:].lower() for w in clean(brand.group(1)).split()) if brand else ""), clean(name.group(1))) if x)
             value = float(price.group(1).replace(",", ""))
             was_v = float(was.group(1).replace(",", "")) if was else None
             out.append(

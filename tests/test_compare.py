@@ -46,6 +46,20 @@ def test_basket():
     assert b["specials"][0]["item"] == "bread"
     assert b["rows"][1]["save"] == 1.0
 
+def test_live_mismatches():
+    # Real bad matches seen at Aldi on 7 Dec 2026
+    assert c.match_score("Bananas", "Brooklea Kids Banana Yogurt Pouch 70g") == 0
+    assert c.match_score("Bananas", "Cavendish Bananas each") == 1
+    assert c.match_score("Weet-Bix 1.2kg", "Sanitarium Weet-Bix 375g") == 0
+    assert c.match_score("Weet-Bix 1.2kg", "Sanitarium Weet-bix Cereal 1.2kg") == 1
+    eggs = c.parse_item("Free range eggs 12 pack")
+    assert c.pick_product(eggs, [P("aldi","1","Cucina Free Range Egg Pappardelle 375g",4.49)], "aldi") is None
+    assert c.pick_product(eggs, [P("aldi","2","Lodge Farm Free Range Eggs 12 Pack 700g",6.29)], "aldi").product_id == "2"
+    assert c.match_score("Tim Tam original", "Arnott's Tim Tam Original Chocolate Biscuits 200g") == 1
+    # 4+ words may miss one non-size word
+    item = c.parse_item("Dairy farmers full cream milk 2L")
+    assert c.pick_product(item, [P("coles","3","Dairy Farmers Full Milk 2L",4.7)], "coles") is not None
+
 if __name__ == "__main__":
     for k, f in list(globals().items()):
         if k.startswith("test_"): f(); print("ok", k)

@@ -97,13 +97,38 @@ def _token_in(token: str, words: set[str], text: str) -> bool:
     return len(token) >= 5 and token in text
 
 
+# Words that turn a basic item into a different product ("bananas" vs
+# "banana yogurt pouch"). A product with one of these is rejected unless the
+# list item mentions it too.
+FORM_WORDS = {
+    "yogurt", "yoghurt", "pouch", "pouches", "smoothie", "juice", "flavoured", "flavour",
+    "chips", "bread", "cake", "cakes", "muffin", "muffins", "snack", "snacks", "bar", "bars",
+    "pasta", "pappardelle", "fettuccine", "noodles", "sauce", "custard", "powder", "dried",
+    "baby", "kids", "lollies", "cordial", "ice", "frozen", "puree", "jam", "spread",
+}
+
+
+def _is_size(token: str) -> bool:
+    return any(ch.isdigit() for ch in token)
+
+
 def match_score(query: str, product_name: str) -> float:
-    """Share of query tokens found in the product name (0..1)."""
+    """Share of query tokens found in the product name (0..1).
+
+    Returns 0 when a size/number in the query (2l, 1.2kg, 12) is missing from the
+    product, or when the product is a different form of the item (see FORM_WORDS).
+    """
     tokens = query_tokens(query)
     if not tokens:
         return 0.0
     text = _normalise(product_name)
     words = set(text.split())
+    for t in tokens:
+        if _is_size(t) and t not in words:
+            return 0.0
+    qwords = set(tokens) | {t[:-1] for t in tokens if t.endswith("s")} | {t + "s" for t in tokens}
+    if any(w in FORM_WORDS and w not in qwords for w in words):
+        return 0.0
     hits = sum(1 for t in tokens if _token_in(t, words, text))
     return hits / len(tokens)
 
@@ -112,8 +137,8 @@ def pick_product(item: ListItem, results: list[Product], store: str) -> Product 
     """Choose the product to price an item at one store.
 
     Pinned id wins. Otherwise: among the store's most relevant results, keep the
-    ones that contain every word of the list item and take the cheapest. If none
-    contain every word, accept ones with at least two thirds of the words.
+    ones that contain every word of the list item and take the cheapest. Items
+    of four or more words may miss one word (never a size or number).
     """
     priced = [p for p in results if p.price is not None and p.price > 0]
     pin = item.pins.get(store)
@@ -122,8 +147,10 @@ def pick_product(item: ListItem, results: list[Product], store: str) -> Product 
             if p.product_id == pin:
                 return p
     top = priced[:12]
-    for threshold in (1.0, 0.66):
-        good = [p for p in top if match_score(item.query, p.name) >= threshold]
+    n = len(query_tokens(item.query))
+    thresholds = (1.0, (n - 1) / n) if n >= 4 else (1.0,)
+    for threshold in thresholds:
+        good = [p for p in top if match_score(item.query, p.name) >= threshold - 1e-9]
         if good:
             return min(good, key=lambda p: p.price)
     return None
