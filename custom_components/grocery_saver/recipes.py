@@ -542,17 +542,26 @@ class RecipeBook:
         data = await self._get_json(f"{MEALDB}/search.php?s={quote(query)}")
         meals = (data or {}).get("meals") or []
         results = [recipe_from_mealdb(m) for m in meals]
-        if len(results) < 6:
-            # "chicken" or "lamb mince": also try it as an ingredient.
-            ing = query.lower().replace(" ", "_")
-            data = await self._get_json(f"{MEALDB}/filter.php?i={quote(ing)}")
+        if len(results) < 8:
+            # "chicken" or "chicken curry": also look the words up as main ingredients,
+            # best name matches first.
+            words = [w for w in re.findall(r"[a-z]+", query.lower()) if len(w) > 2]
             have = {r["online_id"] for r in results}
-            for m in ((data or {}).get("meals") or [])[:24]:
-                oid = f"mealdb:{m.get('idMeal')}"
-                if oid not in have:
-                    results.append({"online_id": oid, "name": m.get("strMeal", ""), "image": m.get("strMealThumb", ""),
-                                    "partial": True, "source_name": "TheMealDB", "ingredients": [], "steps": [],
-                                    "tags": []})
+            extra: dict[str, tuple[int, dict[str, Any]]] = {}
+            for ing in dict.fromkeys([query.lower().replace(" ", "_"), *words]):
+                data = await self._get_json(f"{MEALDB}/filter.php?i={quote(ing)}")
+                for m in (data or {}).get("meals") or []:
+                    oid = f"mealdb:{m.get('idMeal')}"
+                    name = (m.get("strMeal") or "").lower()
+                    score = sum(w in name for w in words)
+                    if oid in have or (len(words) > 1 and score == 0):
+                        continue
+                    if oid not in extra or extra[oid][0] < score:
+                        extra[oid] = (score, m)
+            for oid, (_score, m) in sorted(extra.items(), key=lambda kv: -kv[1][0])[:24]:
+                results.append({"online_id": oid, "name": m.get("strMeal", ""), "image": m.get("strMealThumb", ""),
+                                "partial": True, "source_name": "TheMealDB", "ingredients": [], "steps": [],
+                                "tags": []})
         saved = {r.get("online_id") for r in self.recipes.values()}
         for r in results:
             r["saved"] = r["online_id"] in saved

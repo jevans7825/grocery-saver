@@ -46,7 +46,7 @@
   .badge ha-icon { --mdc-icon-size:13px; }
   .fav { position:absolute; top:6px; right:8px; color:#ffca28; --mdc-icon-size:20px; filter: drop-shadow(0 1px 2px rgba(0,0,0,.6)); }
   .empty { text-align:center; padding:30px 10px; color: var(--secondary-text-color); }
-  .empty ha-icon { --mdc-icon-size:48px; display:block; margin:0 auto 8px; opacity:.5; }
+  .empty > ha-icon { --mdc-icon-size:48px; display:block; margin:0 auto 8px; opacity:.5; }
   .hero { border-radius:14px; aspect-ratio: 16/7; background: var(--divider-color) center/cover no-repeat; margin-bottom:12px; }
   h2 { margin:4px 0 4px; font-size:24px; }
   h3 { margin:18px 0 8px; font-size:17px; display:flex; align-items:center; gap:8px; }
@@ -149,11 +149,11 @@
       this.s.done = {};
       this.s.servings = recipe.servings || null;
       this.set({ recipe, online, view: "detail" });
-      await this.preview();
+      await this.loadRows();
       this.shadowRoot.querySelector(".wrap")?.scrollIntoView({ block: "start", behavior: "smooth" });
     }
 
-    async preview() {
+    async loadRows() {
       const r = await this.ws("shopping_preview", { recipe: this.s.recipe, servings: this.s.servings || null });
       this.set({ rows: r.items });
     }
@@ -234,7 +234,7 @@
       await this.saveRecipe(recipe);
     }
 
-    async remove() {
+    async deleteRecipe() {
       const r = this.s.recipe;
       if (this._confirm !== r.id) {
         this._confirm = r.id;
@@ -476,7 +476,7 @@
         const next = Math.max(1, Math.min(50, cur + Number(el.dataset.serv)));
         if (!this.s.recipe.servings) this.s.recipe = { ...this.s.recipe, servings: cur };
         this.s.servings = next;
-        await this.preview();
+        await this.loadRows();
       });
       on("[data-add]", () => this.addToList());
       on("[data-save-online]", () => this.saveRecipe(this.s.recipe, false));
@@ -484,7 +484,7 @@
       on("[data-edit]", () => this.edit(this.s.recipe));
       on("[data-fav]", () => this.favourite());
       on("[data-cook]", () => this.cookMode());
-      on("[data-delete]", () => this.remove());
+      on("[data-delete]", () => this.deleteRecipe());
       on("[data-save-draft]", () => this.saveDraft());
     }
   }

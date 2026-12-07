@@ -158,3 +158,23 @@ async def test_recipes_end_to_end(hass, hass_ws_client):
         await ws.send_json_auto_id({"type": "grocery_saver/recipes/list"})
         assert (await ws.receive_json())["result"]["recipes"] == []
         await hass.async_block_till_done(wait_background_tasks=True)
+
+
+async def test_online_search_ranks_words(hass):
+    from custom_components.grocery_saver.recipes import RecipeBook
+
+    book = RecipeBook(hass)
+    calls = []
+
+    async def fake(url):
+        calls.append(url)
+        if "search.php" in url:
+            return {"meals": None}
+        if url.endswith("i=chicken"):
+            return {"meals": [{"idMeal": "1", "strMeal": "Chicken Pie"}, {"idMeal": "2", "strMeal": "Chicken Curry"},
+                              {"idMeal": "3", "strMeal": "Roast"}]}
+        return {"meals": None}
+
+    with patch.object(book, "_get_json", fake):
+        res = await book.async_search_online("chicken curry")
+    assert [r["name"] for r in res] == ["Chicken Curry", "Chicken Pie"]
