@@ -108,7 +108,7 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
     def _wrap(fn):
         async def _handler(call: ServiceCall):
             try:
-                return await fn(_coordinators()[0], call.data)
+                return await fn(_coordinators()[0], {**call.data, "_user": call.context.user_id})
             except ValueError as err:
                 raise ServiceValidationError(str(err)) from err
         return _handler
@@ -120,7 +120,7 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
         return [str(v) for v in cv.ensure_list(value)]
 
     async def _add_items(c, d):
-        return await c.async_add_items(_items(d["items"]), d.get("source"))
+        return await c.async_add_items(_items(d["items"]), d.get("source"), d.get("list"), d["_user"])
 
     async def _set_qty(c, d):
         if "qty" not in d and "change" not in d:
@@ -141,10 +141,17 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
             raise ValueError(f"{d['item']} isn't on the watch list")
         c.watch_remove(uids)
 
+    async def _named(coro):
+        return {"list": await coro}
+
     ITEM = vol.Required("item")
     for name, fn, schema, resp in [
         ("add_items", _add_items, {vol.Required("items"): vol.Any(cv.string, [cv.string]),
-                                   vol.Optional("source"): cv.string}, True),
+                                   vol.Optional("source"): cv.string, vol.Optional("list"): cv.string}, True),
+        ("show_list", lambda c, d: _named(c.async_show_list(d["list"], d["_user"])), {vol.Required("list"): cv.string}, True),
+        ("create_list", lambda c, d: _named(c.async_create_list(d["name"], d["show"])),
+         {vol.Required("name"): cv.string, vol.Optional("show", default=True): cv.boolean}, True),
+        ("delete_list", lambda c, d: _named(c.async_delete_list(d["list"])), {vol.Required("list"): cv.string}, True),
         ("set_quantity", _set_qty, {ITEM: cv.string, vol.Optional("qty"): vol.All(vol.Coerce(int), vol.Range(min=0, max=99)),
                                     vol.Optional("change"): vol.All(vol.Coerce(int), vol.Range(min=-99, max=99))}, False),
         ("tick_item", lambda c, d: c.async_tick(d["item"]), {ITEM: cv.string}, False),

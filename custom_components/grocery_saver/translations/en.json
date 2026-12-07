@@ -132,6 +132,10 @@
         "source": {
           "name": "For",
           "description": "Shown on each item, e.g. the recipe name."
+        },
+        "list": {
+          "name": "List",
+          "description": "Which list: \"main\", \"mine\" (your own) or a list name like \"Movie night\". Default is the list being shown."
         }
       }
     },
@@ -334,6 +338,40 @@
         "days": {
           "name": "Days",
           "description": "How many days."
+        }
+      }
+    },
+    "show_list": {
+      "name": "Show list",
+      "description": "Choose which shopping list the dashboards show.",
+      "fields": {
+        "list": {
+          "name": "List",
+          "description": "\"main\", \"mine\" (the list of whoever runs this) or a list name."
+        }
+      }
+    },
+    "create_list": {
+      "name": "Create list",
+      "description": "Start a new shopping list, e.g. Movie night.",
+      "fields": {
+        "name": {
+          "name": "Name",
+          "description": "The list's name."
+        },
+        "show": {
+          "name": "Show it",
+          "description": "Switch the dashboards to the new list."
+        }
+      }
+    },
+    "delete_list": {
+      "name": "Delete list",
+      "description": "Delete a named shopping list and its items. The main list and people's own lists can't be deleted.",
+      "fields": {
+        "list": {
+          "name": "List",
+          "description": "The list's name."
         }
       }
     }

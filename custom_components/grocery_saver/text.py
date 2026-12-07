@@ -15,7 +15,7 @@ from .coordinator import GrocerySaverCoordinator
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_entities: AddEntitiesCallback) -> None:
     async_add_entities([ProductSearch(entry.runtime_data, entry), QuickAdd(entry.runtime_data, entry),
-                        WatchAdd(entry.runtime_data, entry)])
+                        WatchAdd(entry.runtime_data, entry), NewList(entry.runtime_data, entry)])
 
 
 class ProductSearch(CoordinatorEntity[GrocerySaverCoordinator], TextEntity):
@@ -98,3 +98,26 @@ class WatchAdd(QuickAdd):
             self.coordinator.watch_add(item)
         self._value = ""
         self.async_write_ha_state()
+
+
+class NewList(QuickAdd):
+    """Type a name like "Movie night" to start a new shopping list."""
+
+    _attr_name = "New shopping list"
+    _attr_icon = "mdi:playlist-star"
+    _attr_native_max = 40
+
+    def __init__(self, coordinator: GrocerySaverCoordinator, entry: ConfigEntry) -> None:
+        super().__init__(coordinator, entry)
+        self._attr_unique_id = f"{entry.entry_id}_new_list"
+
+    async def async_set_value(self, value: str) -> None:
+        from homeassistant.exceptions import HomeAssistantError
+
+        self._value = ""
+        self.async_write_ha_state()
+        if value.strip():
+            try:
+                await self.coordinator.async_create_list(value)
+            except ValueError as err:
+                raise HomeAssistantError(str(err)) from err

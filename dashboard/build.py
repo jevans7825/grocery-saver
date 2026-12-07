@@ -414,6 +414,57 @@ list_summary = {
 }
 
 
+LISTS_JS = "const ls = (entity.attributes.lists || []); const shared = ls.filter(x => !x.owner); const mine = ls.find(x => x.owner && x.owner === user.id);"
+
+
+def list_chip(n):
+    """n = 0: main list, n = -1: my own list, n >= 1: the nth shared named list."""
+    if n == 0:
+        pick = "const x = shared[0];"
+        key = "main"
+    elif n == -1:
+        pick = "const x = mine || {name: 'My list', key: 'mine', count: 0, active: false};"
+        key = "mine"
+    else:
+        pick = f"const x = shared[{n}];"
+        key = f"[[[ {LISTS_JS} const x = shared[{n}]; return x ? x.key : 'main'; ]]]"
+    js = f"{LISTS_JS} {pick}"
+    label = "'My list'" if n == -1 else "x.name"
+    return {
+        "type": "custom:button-card", "entity": L, "show_icon": False, "show_state": False,
+        "triggers_update": [L],
+        "name": f"[[[ {js} if (!x) return ''; return {label} + (x.count ? ' · ' + x.count : ''); ]]]",
+        "tap_action": {"action": "perform-action", "perform_action": "grocery_saver.show_list", "haptic": "light",
+                       "data": {"list": key}},
+        "styles": {"card": [{"padding": "10px 6px"}, {"border-radius": "999px"}, {"box-shadow": "none"},
+                            {"display": f"[[[ {js} return x ? 'block' : 'none'; ]]]"},
+                            {"border": f"[[[ {js} return x && x.active ? '2px solid #7048e8' : '1px solid var(--divider-color)'; ]]]"},
+                            {"background": f"[[[ {js} return x && x.active ? '#7048e8' : 'none'; ]]]"},
+                            {"color": f"[[[ {js} return x && x.active ? 'white' : 'var(--primary-text-color)'; ]]]"}],
+                   "name": [{"font-size": "14px"}, {"font-weight": "600"}, {"white-space": "nowrap"},
+                            {"overflow": "hidden"}, {"text-overflow": "ellipsis"}]},
+    }
+
+
+list_chips = {"type": "grid", "columns": 3, "square": False,
+              "cards": [list_chip(0), list_chip(-1), *[list_chip(n) for n in range(1, 8)]]}
+
+new_list_box = {"type": "entities", "card_mod": {"style": f"ha-card {{ {CARD_BASE} }}"},
+                "entities": [{"entity": "text.grocery_saver_new_shopping_list",
+                              "name": "New list (e.g. Movie night)", "icon": "mdi:playlist-star"}]}
+
+delete_list_pill = {
+    **pill("mdi:playlist-remove", "x", "none"), "entity": L, "triggers_update": [L], "show_state": False,
+    "name": "[[[ const a = entity.attributes; return a.list_key === 'main' ? 'The main list stays' : a.list_owner ? 'Your own list stays' : 'Hold to delete ' + a.list; ]]]",
+    "tap_action": {"action": "none"},
+    "hold_action": {"action": "perform-action", "perform_action": "grocery_saver.delete_list",
+                    "data": {"list": "[[[ return entity.attributes.list_key; ]]]"},
+                    "confirmation": {"text": "Delete this list and everything on it?"}},
+}
+delete_list_pill["styles"] = {**delete_list_pill["styles"], "card": [*delete_list_pill["styles"]["card"],
+    {"opacity": "[[[ const a = entity.attributes; return a.list_key === 'main' || a.list_owner ? '0.45' : '1'; ]]]"}]}
+
+
 def dyn_pill(icon, name_js, action, data=None, dim_js=None):
     c = pill(icon, "x", action, data)
     c["name"] = name_js
@@ -633,6 +684,7 @@ view = {
         ]},
         {"type": "grid", "cards": [
             {"type": "heading", "heading": "Shopping list", "icon": "mdi:format-list-checks"},
+            list_chips,
             list_summary,
             {"type": "entities", "card_mod": {"style": f"ha-card {{ {CARD_BASE} }}"},
              "entities": [{"entity": "text.grocery_saver_add_to_list", "name": "Add items (e.g. milk, 2 bread, eggs)", "icon": "mdi:playlist-plus"}]},
@@ -736,6 +788,7 @@ shop_head = {
     "type": "custom:button-card", "entity": SM, "show_icon": False, "show_name": False, "show_state": False,
     "tap_action": {"action": "none"},
     "custom_fields": {
+        "l": "[[[ const l = states['sensor.grocery_saver_shopping_list']; const a = l ? l.attributes : {}; return a.list_owner && a.list_owner === user.id ? 'My list' : (a.list || 'Main list'); ]]]",
         "a": "[[[ const n = Number(entity.state || 0); return n ? n + ' to get' : 'All done! 🎉'; ]]]",
         "b": "[[[ const a = entity.attributes; return a.estimate ? 'about $' + Number(a.estimate).toFixed(2) : ''; ]]]",
         "c": "[[[ const a = entity.attributes; return (a.shop_at ? 'Cheapest at ' + a.shop_at + ' · ' : '') + 'tap an item when it is in the trolley'; ]]]",
@@ -743,8 +796,9 @@ shop_head = {
     "styles": {
         "card": [{"padding": "18px 18px"}, {"border-radius": "20px"}, {"border": "none"}, {"color": "white"},
                  {"background": "linear-gradient(135deg, #0f5132 0%, #198754 100%)"}],
-        "grid": [{"grid-template-areas": '"a b" "c c"'}, {"grid-template-columns": "1fr auto"}, {"row-gap": "4px"}, {"text-align": "left"}],
-        "custom_fields": {"a": [{"font-size": "30px"}, {"font-weight": "800"}, {"justify-self": "start"}],
+        "grid": [{"grid-template-areas": '"l l" "a b" "c c"'}, {"grid-template-columns": "1fr auto"}, {"row-gap": "4px"}, {"text-align": "left"}],
+        "custom_fields": {"l": [{"font-size": "13px"}, {"font-weight": "700"}, {"text-transform": "uppercase"}, {"letter-spacing": "0.06em"}, {"opacity": "0.85"}, {"justify-self": "start"}],
+                          "a": [{"font-size": "30px"}, {"font-weight": "800"}, {"justify-self": "start"}],
                           "b": [{"font-size": "18px"}, {"font-weight": "600"}, {"align-self": "center"}],
                           "c": [{"font-size": "13px"}, {"opacity": "0.9"}, {"justify-self": "start"}]},
     },
@@ -772,6 +826,7 @@ def big_pill(icon, name, action, data=None, extra=None):
 shop_view = {
     "title": "Shop", "path": "shop", "icon": "mdi:cart-outline", "type": "sections", "max_columns": 1,
     "sections": [{"type": "grid", "cards": [
+        list_chips,
         shop_head,
         {"type": "grid", "columns": 4, "square": False, "cards": [
             store_chip("Any", "Any store", "#495057"), store_chip("Aldi", "Aldi", "#1d4fa3"),
@@ -787,6 +842,9 @@ shop_view = {
         {"type": "heading", "heading": "Buy again", "heading_style": "subtitle", "icon": "mdi:history",
          "visibility": [{"condition": "numeric_state", "entity": "sensor.grocery_saver_buy_again", "above": 0.5}]},
         {"type": "grid", "columns": 2, "square": False, "cards": [again_chip(n) for n in range(1, 9)]},
+        {"type": "heading", "heading": "Lists", "heading_style": "subtitle", "icon": "mdi:format-list-group"},
+        new_list_box,
+        delete_list_pill,
     ]}],
 }
 

@@ -19,7 +19,7 @@ NONE = "Choose an item…"
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_entities: AddEntitiesCallback) -> None:
     async_add_entities([FixItem(entry.runtime_data, entry), ListOrder(entry.runtime_data, entry),
-                        ShopAt(entry.runtime_data, entry)])
+                        ShopAt(entry.runtime_data, entry), ShowingList(entry.runtime_data, entry)])
 
 
 class FixItem(CoordinatorEntity[GrocerySaverCoordinator], SelectEntity):
@@ -114,3 +114,25 @@ class ShopAt(ListOrder):
 
     async def async_select_option(self, option: str) -> None:
         await self.coordinator.async_set_shop_at("" if option == ANY else option)
+
+
+class ShowingList(ListOrder):
+    """Which shopping list the dashboards show (main list, someone's own, Movie night...)."""
+
+    _attr_name = "Showing list"
+    _attr_icon = "mdi:format-list-group"
+
+    def __init__(self, coordinator: GrocerySaverCoordinator, entry: ConfigEntry) -> None:
+        super().__init__(coordinator, entry)
+        self._attr_unique_id = f"{entry.entry_id}_showing_list"
+
+    @property
+    def options(self) -> list[str]:
+        return [x["name"] for x in self.coordinator.lists_view()]
+
+    @property
+    def current_option(self) -> str:
+        return self.coordinator.list_name(self.coordinator.active_list)
+
+    async def async_select_option(self, option: str) -> None:
+        await self.coordinator.async_show_list(option)

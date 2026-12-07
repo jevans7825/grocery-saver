@@ -72,10 +72,10 @@ async def test_shopping_list_services(hass):
         gs = "grocery_saver"
         res = await hass.services.async_call(gs, "add_items", {"items": ["Milk 2L", "2 x Tim Tams"], "source": "Lunches"},
                                              blocking=True, return_response=True)
-        assert res == {"added": ["Milk 2L", "2 x Tim Tams"], "merged": []}
+        assert res == {"added": ["Milk 2L", "2 x Tim Tams"], "merged": [], "list": "Main list"}
         res = await hass.services.async_call(gs, "add_items", {"items": "milk 2l, bananas", "source": "Smoothie"},
                                              blocking=True, return_response=True)
-        assert res == {"added": ["Bananas"], "merged": ["2 x Milk 2L"]}
+        assert res == {"added": ["Bananas"], "merged": ["2 x Milk 2L"], "list": "Main list"}
         await hass.async_block_till_done(wait_background_tasks=True)
 
         st = hass.states.get("sensor.grocery_saver_shopping_list")
@@ -156,3 +156,64 @@ async def test_watch_add_many_and_rows(hass):
         await hass.async_block_till_done()
         assert [r["item"] for r in hass.states.get("sensor.grocery_saver_watch_list_deals").attributes["rows"]] == ["Milk 2L", "Unicorn steaks"]
     assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_several_lists(hass):
+    from homeassistant.core import Context
+
+    with patch("custom_components.grocery_saver.stores.StoreClient.search", fake_search):
+        await _setup(hass)
+        gs = "grocery_saver"
+        await hass.services.async_call(gs, "add_items", {"items": "milk 2L"}, blocking=True, return_response=True)
+        # A named list, shown straight away
+        res = await hass.services.async_call(gs, "create_list", {"name": "Movie night"}, blocking=True, return_response=True)
+        assert res == {"list": "Movie night"}
+        await hass.async_block_till_done()
+        assert hass.states.get("todo.movie_night") is not None
+        assert hass.states.get("select.grocery_saver_showing_list").state == "Movie night"
+        res = await hass.services.async_call(gs, "add_items", {"items": "popcorn, 2 chips"}, blocking=True,
+                                             return_response=True)
+        assert res["list"] == "Movie night" and res["added"] == ["Popcorn", "2 x Chips"]
+        await hass.async_block_till_done(wait_background_tasks=True)
+        st = hass.states.get("sensor.grocery_saver_shopping_list")
+        assert st.attributes["list"] == "Movie night"
+        assert sorted(r["name"] for r in st.attributes["rows"]) == ["Chips", "Popcorn"]
+        assert [x["name"] for x in st.attributes["lists"]] == ["Main list", "Movie night"]
+        # Tick works on the shown list, and the main list is untouched
+        await hass.services.async_call(gs, "tick_item", {"item": "Popcorn"}, blocking=True)
+        r = await hass.services.async_call("todo", "get_items", {"entity_id": "todo.movie_night"}, blocking=True,
+                                           return_response=True)
+        assert {i["summary"]: i["status"] for i in r["todo.movie_night"]["items"]} == {
+            "Popcorn": "completed", "2 x Chips": "needs_action"}
+        assert await _items(hass) == [("Milk 2L", "needs_action")]
+        # Add to another list without switching
+        await hass.services.async_call(gs, "add_items", {"items": "bread", "list": "main"}, blocking=True,
+                                       return_response=True)
+        assert ("Bread", "needs_action") in await _items(hass)
+        assert hass.states.get("select.grocery_saver_showing_list").state == "Movie night"
+        # "mine" makes a personal list for whoever asks
+        user = await hass.auth.async_create_user("Jayson Evans")
+        res = await hass.services.async_call(gs, "show_list", {"list": "mine"}, blocking=True, return_response=True,
+                                             context=Context(user_id=user.id))
+        assert res == {"list": "Jayson's list"}
+        await hass.async_block_till_done()
+        assert hass.states.get("todo.jayson_s_list") is not None
+        st = hass.states.get("sensor.grocery_saver_shop_mode")
+        assert st.attributes["list_owner"] == user.id
+        # Personal lists can't be deleted; named ones can
+        import pytest
+        from homeassistant.exceptions import ServiceValidationError
+        with pytest.raises(ServiceValidationError):
+            await hass.services.async_call(gs, "delete_list", {"list": "Jayson's list"}, blocking=True,
+                                           return_response=True)
+        await hass.services.async_call(gs, "show_list", {"list": "Movie night"}, blocking=True, return_response=True)
+        await hass.services.async_call(gs, "delete_list", {"list": "movie night"}, blocking=True, return_response=True)
+        await hass.async_block_till_done()
+        assert hass.states.get("todo.movie_night") is None
+        assert hass.states.get("select.grocery_saver_showing_list").state == "Main list"
+        # Typing a name in the new-list box makes a list too
+        await hass.services.async_call("text", "set_value", {"entity_id": "text.grocery_saver_new_shopping_list",
+                                                             "value": "BBQ"}, blocking=True)
+        await hass.async_block_till_done()
+        assert hass.states.get("todo.bbq") is not None
+        assert hass.states.get("select.grocery_saver_showing_list").state == "BBQ"

@@ -17,7 +17,7 @@ from .compare import STORE_NAMES, list_name_for
 from .const import DOMAIN, device_info
 from .coordinator import GrocerySaverCoordinator
 
-BIG_ATTRS = frozenset({"split_by_store", "rows", "specials", "fake_specials", "unpriced", "results", "deals", "fake", "pending", "candidates", "suggestions", "aisles", "elsewhere"})
+BIG_ATTRS = frozenset({"split_by_store", "rows", "specials", "fake_specials", "unpriced", "results", "deals", "fake", "pending", "candidates", "suggestions", "aisles", "elsewhere", "lists"})
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -274,6 +274,7 @@ class ShoppingListSensor(_ListSensor):
             "estimate": round(sum(priced), 2),
             "priced": len(priced),
             "groups": len({r["group"] for r in rows}),
+            **_list_attrs(c),
         }
 
 
@@ -406,4 +407,11 @@ class ShopModeSensor(_ListSensor):
             "estimate": round(sum(priced), 2),
             "ticked": c.list_done,
             "last_ticked": c.last_ticked["summary"] if c.last_ticked else None,
+            **_list_attrs(c),
         }
+
+
+def _list_attrs(c: GrocerySaverCoordinator) -> dict[str, Any]:
+    x = c.book.get(c.active_list) or {}
+    return {"list": c.list_name(c.active_list), "list_key": c.active_list,
+            "list_owner": x.get("owner", ""), "lists": c.lists_view()}

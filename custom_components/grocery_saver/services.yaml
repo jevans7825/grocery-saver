@@ -72,6 +72,35 @@ add_items:
       example: Spaghetti bolognese
       selector:
         text:
+    list:
+      example: Movie night
+      selector:
+        text:
+show_list:
+  fields:
+    list:
+      required: true
+      example: Movie night
+      selector:
+        text:
+create_list:
+  fields:
+    name:
+      required: true
+      example: Movie night
+      selector:
+        text:
+    show:
+      default: true
+      selector:
+        boolean:
+delete_list:
+  fields:
+    list:
+      required: true
+      example: Movie night
+      selector:
+        text:
 set_quantity:
   fields:
     item:

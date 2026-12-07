@@ -14,6 +14,7 @@ import aiohttp
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import Event, HomeAssistant, callback
 from homeassistant.helpers.aiohttp_client import async_create_clientsession
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.event import async_track_state_change_event
 from homeassistant.helpers.storage import Store
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
@@ -46,6 +47,7 @@ from .const import (
     DOMAIN,
     STORAGE_VERSION,
 )
+from .lists import MAIN, MAIN_NAME, ListBook, personal_name
 from .stores import CLIENTS, StoreClient, StoreError
 
 _LOGGER = logging.getLogger(__name__)
@@ -63,7 +65,9 @@ class GrocerySaverCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
     def __init__(self, hass: HomeAssistant, entry: ConfigEntry) -> None:
         opts = {**entry.data, **entry.options}
-        self.todo_entity: str = opts.get(CONF_TODO_ENTITY, DEFAULT_TODO_ENTITY)
+        self.main_entity: str = opts.get(CONF_TODO_ENTITY, DEFAULT_TODO_ENTITY)
+        self.active_list = MAIN  # MAIN or an extra list's id
+        self.book = ListBook(hass, entry.entry_id)
         self.stores: list[str] = [s for s in opts.get(CONF_STORES, DEFAULT_STORES) if s in CLIENTS]
         self.cache_seconds = float(opts.get(CONF_CACHE_HOURS, DEFAULT_CACHE_HOURS)) * 3600
         self.notify_service: str = (opts.get(CONF_NOTIFY) or "").strip()
@@ -379,7 +383,7 @@ class GrocerySaverCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                      "_notified": self._notified,
                      "_meta": self.meta, "_bought": self.bought, "_done_seen": sorted(self._done_seen),
                      "_done_seeded": self._done_seeded, "_list_order": self.list_order,
-                     "_budget": self.weekly_budget, "_shop_at": self.shop_at, "_budget_alerted": self.budget_alerted}, 30)
+                     "_budget": self.weekly_budget, "_shop_at": self.shop_at, "_active_list": self.active_list, "_budget_alerted": self.budget_alerted}, 30)
 
     async def async_load(self) -> None:
         saved = await self._store.async_load() or {}
@@ -401,19 +405,33 @@ class GrocerySaverCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self.list_order = saved.get("_list_order", "aisle")
         self.weekly_budget = float(saved.get("_budget") or 0)
         self.shop_at = saved.get("_shop_at", "")
+        await self.book.async_load()
+        self.active_list = saved.get("_active_list", MAIN)
+        if self.active_list != MAIN and self.book.get(self.active_list) is None:
+            self.active_list = MAIN
         self.budget_alerted = saved.get("_budget_alerted", [])
 
     @callback
     def async_start_listening(self) -> None:
         @callback
         def _list_changed(event: Event) -> None:
-            self.hass.async_create_task(self.async_update_list_view())
-            self.hass.async_create_task(self.async_request_refresh())
+            if self.active_list == MAIN:
+                self.hass.async_create_task(self.async_update_list_view())
+                self.hass.async_create_task(self.async_request_refresh())
 
-        unsubs = [async_track_state_change_event(self.hass, [self.todo_entity], _list_changed)]
+        @callback
+        def _book_changed(list_id: str | None) -> None:
+            if list_id == self.active_list:
+                self.hass.async_create_task(self.async_update_list_view())
+                self.hass.async_create_task(self.async_request_refresh())
+            else:
+                self._list_changed_cb()  # list names/counts changed
+
+        unsubs = [async_track_state_change_event(self.hass, [self.main_entity], _list_changed),
+                  self.book.add_listener(_book_changed)]
         # Renames and ticks don't always change the todo entity's state (its
         # state is just the count), so also listen to the built-in list's event.
-        if self.todo_entity == DEFAULT_TODO_ENTITY:
+        if self.main_entity == DEFAULT_TODO_ENTITY:
             unsubs.append(self.hass.bus.async_listen("shopping_list_updated", _list_changed))
         self._unsub = lambda: [u() for u in unsubs]
 
@@ -450,8 +468,11 @@ class GrocerySaverCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     item.pins.setdefault(store, pid)
             items.append(item)
         # Forget pins for items no longer on the list
-        keep = seen | {parse_item(s).query.lower() for s in seen} | {w["summary"].lower() for w in self.watch}
-        self._pins = {k: v for k, v in self._pins.items() if k in keep}
+        # (only while showing the main list, so other lists' pins survive)
+        if self.active_list == MAIN:
+            names = seen | self.book.all_summaries()
+            keep = names | {parse_item(s).query.lower() for s in names} | {w["summary"].lower() for w in self.watch}
+            self._pins = {k: v for k, v in self._pins.items() if k in keep}
         return items
 
     async def _products(self, store: str, query: str, fails: dict[str, int]) -> list[Product] | None:
@@ -591,16 +612,17 @@ class GrocerySaverCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         for cb in list(self._list_listeners):
             cb()
 
-    async def _todo_items(self) -> list[dict[str, Any]]:
-        if self.hass.states.get(self.todo_entity) is None:
+    async def _todo_items(self, entity: str | None = None) -> list[dict[str, Any]]:
+        entity = entity or self.todo_entity
+        if self.hass.states.get(entity) is None:
             return []
         resp = await self.hass.services.async_call(
-            "todo", "get_items", {"entity_id": self.todo_entity}, blocking=True, return_response=True
+            "todo", "get_items", {"entity_id": entity}, blocking=True, return_response=True
         )
-        return (resp or {}).get(self.todo_entity, {}).get("items", [])
+        return (resp or {}).get(entity, {}).get("items", [])
 
-    async def _open_items(self) -> list[dict[str, Any]]:
-        return [i for i in await self._todo_items() if i.get("status") == "needs_action" and (i.get("summary") or "").strip()]
+    async def _open_items(self, entity: str | None = None) -> list[dict[str, Any]]:
+        return [i for i in await self._todo_items(entity) if i.get("status") == "needs_action" and (i.get("summary") or "").strip()]
 
     async def async_update_list_view(self, basket: dict[str, Any] | None = None) -> None:
         """Re-read the list (cheap, no pricing) and rebuild the grouped view."""
@@ -646,11 +668,15 @@ class GrocerySaverCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             if self.edit_uid and all(r["uid"] != self.edit_uid for r in self.list_rows):
                 self.edit_uid = None
             # Keep aisle/notes for things on the list or bought before; drop the rest.
-            keep = {r["name"].lower() for r in self.list_rows} | set(self.bought)
-            self.meta = {k: v for k, v in self.meta.items() if k in keep}
-            for k, v in self.meta.items():
-                if k not in {r["name"].lower() for r in self.list_rows}:
-                    v.pop("note", None)
+            # (only on the main list, so other lists keep their aisles and notes)
+            if self.active_list == MAIN:
+                on_lists = ({r["name"].lower() for r in self.list_rows}
+                            | {parse_item(x).query.lower() for x in self.book.all_summaries()})
+                keep = on_lists | set(self.bought)
+                self.meta = {k: v for k, v in self.meta.items() if k in keep}
+                for k, v in self.meta.items():
+                    if k not in on_lists:
+                        v.pop("note", None)
             self._save()
         self._list_changed_cb()
 
@@ -661,9 +687,15 @@ class GrocerySaverCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         if old.lower() != new.lower() and old.lower() in self._pins:
             self._pins[new.lower()] = {**self._pins.pop(old.lower()), **self._pins.get(new.lower(), {})}
 
-    async def async_add_items(self, items: list[str], source: str | None = None) -> dict[str, list[str]]:
-        """Add several items, merging any already on the list by adding to the quantity."""
-        current = await self._open_items()
+    async def async_add_items(self, items: list[str], source: str | None = None, list_key: str | None = None,
+                              user_id: str | None = None) -> dict[str, list[str]]:
+        """Add several items, merging any already on the list by adding to the quantity.
+
+        list_key picks the list ("main", "mine", a name or id); default is the one being shown.
+        """
+        list_id = await self.async_resolve_list(list_key, user_id) if list_key else self.active_list
+        entity = self.list_entity(list_id)
+        current = await self._open_items(entity)
         added, merged = [], []
         for line in items:
             line = shopping.clean_name(line)
@@ -682,19 +714,22 @@ class GrocerySaverCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 self._move_keys(plan["old"], plan["summary"])
                 await self.hass.services.async_call(
                     "todo", "update_item",
-                    {"entity_id": self.todo_entity, "item": plan["uid"], "rename": plan["summary"]}, blocking=True)
+                    {"entity_id": entity, "item": plan["uid"], "rename": plan["summary"]}, blocking=True)
                 for it in current:
                     if it["uid"] == plan["uid"]:
                         it["summary"] = plan["summary"]
                 merged.append(plan["summary"])
             else:
                 await self.hass.services.async_call(
-                    "todo", "add_item", {"entity_id": self.todo_entity, "item": plan["summary"]}, blocking=True)
+                    "todo", "add_item", {"entity_id": entity, "item": plan["summary"]}, blocking=True)
                 current.append({"uid": f"new-{len(current)}", "summary": plan["summary"]})
                 added.append(plan["summary"])
         self._save()
-        await self._after_list_edit()
-        return {"added": added, "merged": merged}
+        if list_id == self.active_list:
+            await self._after_list_edit()
+        else:
+            self._list_changed_cb()
+        return {"added": added, "merged": merged, "list": self.list_name(list_id)}
 
     async def _after_list_edit(self) -> None:
         await self.async_update_list_view()
@@ -785,3 +820,107 @@ class GrocerySaverCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     async def async_set_order(self, order: str) -> None:
         self.list_order = "store" if order == "store" else "aisle"
         await self.async_update_list_view()
+
+    # ---------------- several lists ----------------
+
+    @property
+    def todo_entity(self) -> str:
+        try:
+            return self.list_entity(self.active_list)
+        except ValueError:
+            return self.main_entity
+
+    def list_entity(self, list_id: str) -> str:
+        if list_id == MAIN:
+            return self.main_entity
+        ent = er.async_get(self.hass).async_get_entity_id("todo", DOMAIN, f"{self.config_entry.entry_id}_list_{list_id}")
+        if ent is None:
+            raise ValueError("That list isn't ready yet")
+        return ent
+
+    def list_name(self, list_id: str) -> str:
+        x = self.book.get(list_id)
+        return x["name"] if x else MAIN_NAME
+
+    def _person_name(self, user_id: str) -> str:
+        for st in self.hass.states.async_all("person"):
+            if st.attributes.get("user_id") == user_id:
+                return st.name
+        return ""
+
+    async def async_resolve_list(self, key: str | None, user_id: str | None = None) -> str:
+        """Turn "main", "mine", a list name or id into a list id."""
+        k = (key or "").strip().lower()
+        if k in ("", MAIN, MAIN_NAME.lower(), "shopping list", "family"):
+            return MAIN
+        if k in ("mine", "my list", "personal"):
+            if not user_id:
+                raise ValueError("Couldn't tell who you are, so I don't know which list is yours")
+            own = self.book.owned_by(user_id)
+            if own is None:
+                user = await self.hass.auth.async_get_user(user_id)
+                own = self.book.create(personal_name(self._person_name(user_id) or (user.name if user else "")),
+                                       owner=user_id)
+            return own["id"]
+        x = self.book.find(k)
+        if x is None:
+            raise ValueError(f"There's no list called {key}")
+        return x["id"]
+
+    def lists_view(self) -> list[dict[str, Any]]:
+        main_count = (self.hass.states.get(self.main_entity).state
+                      if self.hass.states.get(self.main_entity) else None)
+        out = [{"key": MAIN, "name": MAIN_NAME, "owner": "", "count": _int(main_count),
+                "active": self.active_list == MAIN}]
+        for x in self.book.lists:
+            out.append({"key": x["id"], "name": x["name"], "owner": x.get("owner", ""),
+                        "count": sum(1 for i in x["items"] if i["status"] == "needs_action"),
+                        "active": self.active_list == x["id"]})
+        return out
+
+    async def async_show_list(self, key: str, user_id: str | None = None) -> str:
+        list_id = await self.async_resolve_list(key, user_id)
+        if list_id != self.active_list:
+            self.active_list = list_id
+            # Ticks already on the other list aren't new ticks.
+            self._done_seeded = False
+            self.last_ticked = None
+            self.edit_uid = None
+            self._save()
+            await self.async_update_list_view()
+            self.hass.async_create_task(self.async_request_refresh())
+        return self.list_name(list_id)
+
+    async def async_create_list(self, name: str, show: bool = True) -> str:
+        x = self.book.create(name)
+        for _ in range(40):  # let the to-do entity register
+            try:
+                self.list_entity(x["id"])
+                break
+            except ValueError:
+                await asyncio.sleep(0.05)
+        if show:
+            await self.async_show_list(x["id"])
+        return x["name"]
+
+    async def async_delete_list(self, key: str) -> str:
+        list_id = await self.async_resolve_list(key)
+        if list_id == MAIN:
+            raise ValueError("The main list can't be deleted")
+        if list_id == self.active_list:
+            await self.async_show_list(MAIN)
+        return self.book.delete(list_id)["name"]
+
+    async def async_add_personal_lists(self) -> None:
+        """Give everyone who can log in (a person with a user) their own list."""
+        for st in self.hass.states.async_all("person"):
+            uid = st.attributes.get("user_id")
+            if uid and self.book.owned_by(uid) is None:
+                self.book.create(personal_name(st.name), owner=uid)
+
+
+def _int(v: Any) -> int:
+    try:
+        return int(float(v))
+    except (TypeError, ValueError):
+        return 0

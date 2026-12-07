@@ -1303,6 +1303,262 @@ sections:
   - type: heading
     heading: Shopping list
     icon: mdi:format-list-checks
+  - type: grid
+    columns: 3
+    square: false
+    cards:
+    - type: custom:button-card
+      entity: sensor.grocery_saver_shopping_list
+      show_icon: false
+      show_state: false
+      triggers_update:
+      - sensor.grocery_saver_shopping_list
+      name: '[[[ const ls = (entity.attributes.lists || []); const shared = ls.filter(x => !x.owner); const mine = ls.find(x => x.owner && x.owner === user.id); const x = shared[0]; if (!x) return ''''; return x.name + (x.count ? '' · '' + x.count : ''''); ]]]'
+      tap_action:
+        action: perform-action
+        perform_action: grocery_saver.show_list
+        haptic: light
+        data:
+          list: main
+      styles:
+        card:
+        - padding: 10px 6px
+        - border-radius: 999px
+        - box-shadow: none
+        - display: '[[[ const ls = (entity.attributes.lists || []); const shared = ls.filter(x => !x.owner); const mine = ls.find(x => x.owner && x.owner === user.id); const x = shared[0]; return x ? ''block'' : ''none''; ]]]'
+        - border: '[[[ const ls = (entity.attributes.lists || []); const shared = ls.filter(x => !x.owner); const mine = ls.find(x => x.owner && x.owner === user.id); const x = shared[0]; return x && x.active ? ''2px solid #7048e8'' : ''1px solid var(--divider-color)''; ]]]'
+        - background: '[[[ const ls = (entity.attributes.lists || []); const shared = ls.filter(x => !x.owner); const mine = ls.find(x => x.owner && x.owner === user.id); const x = shared[0]; return x && x.active ? ''#7048e8'' : ''none''; ]]]'
+        - color: '[[[ const ls = (entity.attributes.lists || []); const shared = ls.filter(x => !x.owner); const mine = ls.find(x => x.owner && x.owner === user.id); const x = shared[0]; return x && x.active ? ''white'' : ''var(--primary-text-color)''; ]]]'
+        name:
+        - font-size: 14px
+        - font-weight: '600'
+        - white-space: nowrap
+        - overflow: hidden
+        - text-overflow: ellipsis
+    - type: custom:button-card
+      entity: sensor.grocery_saver_shopping_list
+      show_icon: false
+      show_state: false
+      triggers_update:
+      - sensor.grocery_saver_shopping_list
+      name: '[[[ const ls = (entity.attributes.lists || []); const shared = ls.filter(x => !x.owner); const mine = ls.find(x => x.owner && x.owner === user.id); const x = mine || {name: ''My list'', key: ''mine'', count: 0, active: false}; if (!x) return ''''; return ''My list'' + (x.count ? '' · '' + x.count : ''''); ]]]'
+      tap_action:
+        action: perform-action
+        perform_action: grocery_saver.show_list
+        haptic: light
+        data:
+          list: mine
+      styles:
+        card:
+        - padding: 10px 6px
+        - border-radius: 999px
+        - box-shadow: none
+        - display: '[[[ const ls = (entity.attributes.lists || []); const shared = ls.filter(x => !x.owner); const mine = ls.find(x => x.owner && x.owner === user.id); const x = mine || {name: ''My list'', key: ''mine'', count: 0, active: false}; return x ? ''block'' : ''none''; ]]]'
+        - border: '[[[ const ls = (entity.attributes.lists || []); const shared = ls.filter(x => !x.owner); const mine = ls.find(x => x.owner && x.owner === user.id); const x = mine || {name: ''My list'', key: ''mine'', count: 0, active: false}; return x && x.active ? ''2px solid #7048e8'' : ''1px solid var(--divider-color)''; ]]]'
+        - background: '[[[ const ls = (entity.attributes.lists || []); const shared = ls.filter(x => !x.owner); const mine = ls.find(x => x.owner && x.owner === user.id); const x = mine || {name: ''My list'', key: ''mine'', count: 0, active: false}; return x && x.active ? ''#7048e8'' : ''none''; ]]]'
+        - color: '[[[ const ls = (entity.attributes.lists || []); const shared = ls.filter(x => !x.owner); const mine = ls.find(x => x.owner && x.owner === user.id); const x = mine || {name: ''My list'', key: ''mine'', count: 0, active: false}; return x && x.active ? ''white'' : ''var(--primary-text-color)''; ]]]'
+        name:
+        - font-size: 14px
+        - font-weight: '600'
+        - white-space: nowrap
+        - overflow: hidden
+        - text-overflow: ellipsis
+    - type: custom:button-card
+      entity: sensor.grocery_saver_shopping_list
+      show_icon: false
+      show_state: false
+      triggers_update:
+      - sensor.grocery_saver_shopping_list
+      name: '[[[ const ls = (entity.attributes.lists || []); const shared = ls.filter(x => !x.owner); const mine = ls.find(x => x.owner && x.owner === user.id); const x = shared[1]; if (!x) return ''''; return x.name + (x.count ? '' · '' + x.count : ''''); ]]]'
+      tap_action:
+        action: perform-action
+        perform_action: grocery_saver.show_list
+        haptic: light
+        data:
+          list: '[[[ const ls = (entity.attributes.lists || []); const shared = ls.filter(x => !x.owner); const mine = ls.find(x => x.owner && x.owner === user.id); const x = shared[1]; return x ? x.key : ''main''; ]]]'
+      styles:
+        card:
+        - padding: 10px 6px
+        - border-radius: 999px
+        - box-shadow: none
+        - display: '[[[ const ls = (entity.attributes.lists || []); const shared = ls.filter(x => !x.owner); const mine = ls.find(x => x.owner && x.owner === user.id); const x = shared[1]; return x ? ''block'' : ''none''; ]]]'
+        - border: '[[[ const ls = (entity.attributes.lists || []); const shared = ls.filter(x => !x.owner); const mine = ls.find(x => x.owner && x.owner === user.id); const x = shared[1]; return x && x.active ? ''2px solid #7048e8'' : ''1px solid var(--divider-color)''; ]]]'
+        - background: '[[[ const ls = (entity.attributes.lists || []); const shared = ls.filter(x => !x.owner); const mine = ls.find(x => x.owner && x.owner === user.id); const x = shared[1]; return x && x.active ? ''#7048e8'' : ''none''; ]]]'
+        - color: '[[[ const ls = (entity.attributes.lists || []); const shared = ls.filter(x => !x.owner); const mine = ls.find(x => x.owner && x.owner === user.id); const x = shared[1]; return x && x.active ? ''white'' : ''var(--primary-text-color)''; ]]]'
+        name:
+        - font-size: 14px
+        - font-weight: '600'
+        - white-space: nowrap
+        - overflow: hidden
+        - text-overflow: ellipsis
+    - type: custom:button-card
+      entity: sensor.grocery_saver_shopping_list
+      show_icon: false
+      show_state: false
+      triggers_update:
+      - sensor.grocery_saver_shopping_list
+      name: '[[[ const ls = (entity.attributes.lists || []); const shared = ls.filter(x => !x.owner); const mine = ls.find(x => x.owner && x.owner === user.id); const x = shared[2]; if (!x) return ''''; return x.name + (x.count ? '' · '' + x.count : ''''); ]]]'
+      tap_action:
+        action: perform-action
+        perform_action: grocery_saver.show_list
+        haptic: light
+        data:
+          list: '[[[ const ls = (entity.attributes.lists || []); const shared = ls.filter(x => !x.owner); const mine = ls.find(x => x.owner && x.owner === user.id); const x = shared[2]; return x ? x.key : ''main''; ]]]'
+      styles:
+        card:
+        - padding: 10px 6px
+        - border-radius: 999px
+        - box-shadow: none
+        - display: '[[[ const ls = (entity.attributes.lists || []); const shared = ls.filter(x => !x.owner); const mine = ls.find(x => x.owner && x.owner === user.id); const x = shared[2]; return x ? ''block'' : ''none''; ]]]'
+        - border: '[[[ const ls = (entity.attributes.lists || []); const shared = ls.filter(x => !x.owner); const mine = ls.find(x => x.owner && x.owner === user.id); const x = shared[2]; return x && x.active ? ''2px solid #7048e8'' : ''1px solid var(--divider-color)''; ]]]'
+        - background: '[[[ const ls = (entity.attributes.lists || []); const shared = ls.filter(x => !x.owner); const mine = ls.find(x => x.owner && x.owner === user.id); const x = shared[2]; return x && x.active ? ''#7048e8'' : ''none''; ]]]'
+        - color: '[[[ const ls = (entity.attributes.lists || []); const shared = ls.filter(x => !x.owner); const mine = ls.find(x => x.owner && x.owner === user.id); const x = shared[2]; return x && x.active ? ''white'' : ''var(--primary-text-color)''; ]]]'
+        name:
+        - font-size: 14px
+        - font-weight: '600'
+        - white-space: nowrap
+        - overflow: hidden
+        - text-overflow: ellipsis
+    - type: custom:button-card
+      entity: sensor.grocery_saver_shopping_list
+      show_icon: false
+      show_state: false
+      triggers_update:
+      - sensor.grocery_saver_shopping_list
+      name: '[[[ const ls = (entity.attributes.lists || []); const shared = ls.filter(x => !x.owner); const mine = ls.find(x => x.owner && x.owner === user.id); const x = shared[3]; if (!x) return ''''; return x.name + (x.count ? '' · '' + x.count : ''''); ]]]'
+      tap_action:
+        action: perform-action
+        perform_action: grocery_saver.show_list
+        haptic: light
+        data:
+          list: '[[[ const ls = (entity.attributes.lists || []); const shared = ls.filter(x => !x.owner); const mine = ls.find(x => x.owner && x.owner === user.id); const x = shared[3]; return x ? x.key : ''main''; ]]]'
+      styles:
+        card:
+        - padding: 10px 6px
+        - border-radius: 999px
+        - box-shadow: none
+        - display: '[[[ const ls = (entity.attributes.lists || []); const shared = ls.filter(x => !x.owner); const mine = ls.find(x => x.owner && x.owner === user.id); const x = shared[3]; return x ? ''block'' : ''none''; ]]]'
+        - border: '[[[ const ls = (entity.attributes.lists || []); const shared = ls.filter(x => !x.owner); const mine = ls.find(x => x.owner && x.owner === user.id); const x = shared[3]; return x && x.active ? ''2px solid #7048e8'' : ''1px solid var(--divider-color)''; ]]]'
+        - background: '[[[ const ls = (entity.attributes.lists || []); const shared = ls.filter(x => !x.owner); const mine = ls.find(x => x.owner && x.owner === user.id); const x = shared[3]; return x && x.active ? ''#7048e8'' : ''none''; ]]]'
+        - color: '[[[ const ls = (entity.attributes.lists || []); const shared = ls.filter(x => !x.owner); const mine = ls.find(x => x.owner && x.owner === user.id); const x = shared[3]; return x && x.active ? ''white'' : ''var(--primary-text-color)''; ]]]'
+        name:
+        - font-size: 14px
+        - font-weight: '600'
+        - white-space: nowrap
+        - overflow: hidden
+        - text-overflow: ellipsis
+    - type: custom:button-card
+      entity: sensor.grocery_saver_shopping_list
+      show_icon: false
+      show_state: false
+      triggers_update:
+      - sensor.grocery_saver_shopping_list
+      name: '[[[ const ls = (entity.attributes.lists || []); const shared = ls.filter(x => !x.owner); const mine = ls.find(x => x.owner && x.owner === user.id); const x = shared[4]; if (!x) return ''''; return x.name + (x.count ? '' · '' + x.count : ''''); ]]]'
+      tap_action:
+        action: perform-action
+        perform_action: grocery_saver.show_list
+        haptic: light
+        data:
+          list: '[[[ const ls = (entity.attributes.lists || []); const shared = ls.filter(x => !x.owner); const mine = ls.find(x => x.owner && x.owner === user.id); const x = shared[4]; return x ? x.key : ''main''; ]]]'
+      styles:
+        card:
+        - padding: 10px 6px
+        - border-radius: 999px
+        - box-shadow: none
+        - display: '[[[ const ls = (entity.attributes.lists || []); const shared = ls.filter(x => !x.owner); const mine = ls.find(x => x.owner && x.owner === user.id); const x = shared[4]; return x ? ''block'' : ''none''; ]]]'
+        - border: '[[[ const ls = (entity.attributes.lists || []); const shared = ls.filter(x => !x.owner); const mine = ls.find(x => x.owner && x.owner === user.id); const x = shared[4]; return x && x.active ? ''2px solid #7048e8'' : ''1px solid var(--divider-color)''; ]]]'
+        - background: '[[[ const ls = (entity.attributes.lists || []); const shared = ls.filter(x => !x.owner); const mine = ls.find(x => x.owner && x.owner === user.id); const x = shared[4]; return x && x.active ? ''#7048e8'' : ''none''; ]]]'
+        - color: '[[[ const ls = (entity.attributes.lists || []); const shared = ls.filter(x => !x.owner); const mine = ls.find(x => x.owner && x.owner === user.id); const x = shared[4]; return x && x.active ? ''white'' : ''var(--primary-text-color)''; ]]]'
+        name:
+        - font-size: 14px
+        - font-weight: '600'
+        - white-space: nowrap
+        - overflow: hidden
+        - text-overflow: ellipsis
+    - type: custom:button-card
+      entity: sensor.grocery_saver_shopping_list
+      show_icon: false
+      show_state: false
+      triggers_update:
+      - sensor.grocery_saver_shopping_list
+      name: '[[[ const ls = (entity.attributes.lists || []); const shared = ls.filter(x => !x.owner); const mine = ls.find(x => x.owner && x.owner === user.id); const x = shared[5]; if (!x) return ''''; return x.name + (x.count ? '' · '' + x.count : ''''); ]]]'
+      tap_action:
+        action: perform-action
+        perform_action: grocery_saver.show_list
+        haptic: light
+        data:
+          list: '[[[ const ls = (entity.attributes.lists || []); const shared = ls.filter(x => !x.owner); const mine = ls.find(x => x.owner && x.owner === user.id); const x = shared[5]; return x ? x.key : ''main''; ]]]'
+      styles:
+        card:
+        - padding: 10px 6px
+        - border-radius: 999px
+        - box-shadow: none
+        - display: '[[[ const ls = (entity.attributes.lists || []); const shared = ls.filter(x => !x.owner); const mine = ls.find(x => x.owner && x.owner === user.id); const x = shared[5]; return x ? ''block'' : ''none''; ]]]'
+        - border: '[[[ const ls = (entity.attributes.lists || []); const shared = ls.filter(x => !x.owner); const mine = ls.find(x => x.owner && x.owner === user.id); const x = shared[5]; return x && x.active ? ''2px solid #7048e8'' : ''1px solid var(--divider-color)''; ]]]'
+        - background: '[[[ const ls = (entity.attributes.lists || []); const shared = ls.filter(x => !x.owner); const mine = ls.find(x => x.owner && x.owner === user.id); const x = shared[5]; return x && x.active ? ''#7048e8'' : ''none''; ]]]'
+        - color: '[[[ const ls = (entity.attributes.lists || []); const shared = ls.filter(x => !x.owner); const mine = ls.find(x => x.owner && x.owner === user.id); const x = shared[5]; return x && x.active ? ''white'' : ''var(--primary-text-color)''; ]]]'
+        name:
+        - font-size: 14px
+        - font-weight: '600'
+        - white-space: nowrap
+        - overflow: hidden
+        - text-overflow: ellipsis
+    - type: custom:button-card
+      entity: sensor.grocery_saver_shopping_list
+      show_icon: false
+      show_state: false
+      triggers_update:
+      - sensor.grocery_saver_shopping_list
+      name: '[[[ const ls = (entity.attributes.lists || []); const shared = ls.filter(x => !x.owner); const mine = ls.find(x => x.owner && x.owner === user.id); const x = shared[6]; if (!x) return ''''; return x.name + (x.count ? '' · '' + x.count : ''''); ]]]'
+      tap_action:
+        action: perform-action
+        perform_action: grocery_saver.show_list
+        haptic: light
+        data:
+          list: '[[[ const ls = (entity.attributes.lists || []); const shared = ls.filter(x => !x.owner); const mine = ls.find(x => x.owner && x.owner === user.id); const x = shared[6]; return x ? x.key : ''main''; ]]]'
+      styles:
+        card:
+        - padding: 10px 6px
+        - border-radius: 999px
+        - box-shadow: none
+        - display: '[[[ const ls = (entity.attributes.lists || []); const shared = ls.filter(x => !x.owner); const mine = ls.find(x => x.owner && x.owner === user.id); const x = shared[6]; return x ? ''block'' : ''none''; ]]]'
+        - border: '[[[ const ls = (entity.attributes.lists || []); const shared = ls.filter(x => !x.owner); const mine = ls.find(x => x.owner && x.owner === user.id); const x = shared[6]; return x && x.active ? ''2px solid #7048e8'' : ''1px solid var(--divider-color)''; ]]]'
+        - background: '[[[ const ls = (entity.attributes.lists || []); const shared = ls.filter(x => !x.owner); const mine = ls.find(x => x.owner && x.owner === user.id); const x = shared[6]; return x && x.active ? ''#7048e8'' : ''none''; ]]]'
+        - color: '[[[ const ls = (entity.attributes.lists || []); const shared = ls.filter(x => !x.owner); const mine = ls.find(x => x.owner && x.owner === user.id); const x = shared[6]; return x && x.active ? ''white'' : ''var(--primary-text-color)''; ]]]'
+        name:
+        - font-size: 14px
+        - font-weight: '600'
+        - white-space: nowrap
+        - overflow: hidden
+        - text-overflow: ellipsis
+    - type: custom:button-card
+      entity: sensor.grocery_saver_shopping_list
+      show_icon: false
+      show_state: false
+      triggers_update:
+      - sensor.grocery_saver_shopping_list
+      name: '[[[ const ls = (entity.attributes.lists || []); const shared = ls.filter(x => !x.owner); const mine = ls.find(x => x.owner && x.owner === user.id); const x = shared[7]; if (!x) return ''''; return x.name + (x.count ? '' · '' + x.count : ''''); ]]]'
+      tap_action:
+        action: perform-action
+        perform_action: grocery_saver.show_list
+        haptic: light
+        data:
+          list: '[[[ const ls = (entity.attributes.lists || []); const shared = ls.filter(x => !x.owner); const mine = ls.find(x => x.owner && x.owner === user.id); const x = shared[7]; return x ? x.key : ''main''; ]]]'
+      styles:
+        card:
+        - padding: 10px 6px
+        - border-radius: 999px
+        - box-shadow: none
+        - display: '[[[ const ls = (entity.attributes.lists || []); const shared = ls.filter(x => !x.owner); const mine = ls.find(x => x.owner && x.owner === user.id); const x = shared[7]; return x ? ''block'' : ''none''; ]]]'
+        - border: '[[[ const ls = (entity.attributes.lists || []); const shared = ls.filter(x => !x.owner); const mine = ls.find(x => x.owner && x.owner === user.id); const x = shared[7]; return x && x.active ? ''2px solid #7048e8'' : ''1px solid var(--divider-color)''; ]]]'
+        - background: '[[[ const ls = (entity.attributes.lists || []); const shared = ls.filter(x => !x.owner); const mine = ls.find(x => x.owner && x.owner === user.id); const x = shared[7]; return x && x.active ? ''#7048e8'' : ''none''; ]]]'
+        - color: '[[[ const ls = (entity.attributes.lists || []); const shared = ls.filter(x => !x.owner); const mine = ls.find(x => x.owner && x.owner === user.id); const x = shared[7]; return x && x.active ? ''white'' : ''var(--primary-text-color)''; ]]]'
+        name:
+        - font-size: 14px
+        - font-weight: '600'
+        - white-space: nowrap
+        - overflow: hidden
+        - text-overflow: ellipsis
   - type: custom:button-card
     entity: sensor.grocery_saver_shopping_list
     show_icon: false
