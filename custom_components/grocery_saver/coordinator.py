@@ -118,6 +118,9 @@ class GrocerySaverCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._list_lock = asyncio.Lock()
         self.receipts: Any = None  # ReceiptBook, set in async_setup_entry
         self.weekly_budget: float = 0.0
+        self.shop_at = ""  # "" = any store, else "Aldi" / "Woolworths" / "Coles"
+        self.shop_rows: list[dict[str, Any]] = []
+        self.shop_elsewhere: list[dict[str, Any]] = []
         self.budget_alerted: list[str] = []
 
     async def async_search(self, query: str) -> list[Product]:
@@ -376,7 +379,7 @@ class GrocerySaverCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                      "_notified": self._notified,
                      "_meta": self.meta, "_bought": self.bought, "_done_seen": sorted(self._done_seen),
                      "_done_seeded": self._done_seeded, "_list_order": self.list_order,
-                     "_budget": self.weekly_budget, "_budget_alerted": self.budget_alerted}, 30)
+                     "_budget": self.weekly_budget, "_shop_at": self.shop_at, "_budget_alerted": self.budget_alerted}, 30)
 
     async def async_load(self) -> None:
         saved = await self._store.async_load() or {}
@@ -397,6 +400,7 @@ class GrocerySaverCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._done_seeded = saved.get("_done_seeded", False)
         self.list_order = saved.get("_list_order", "aisle")
         self.weekly_budget = float(saved.get("_budget") or 0)
+        self.shop_at = saved.get("_shop_at", "")
         self.budget_alerted = saved.get("_budget_alerted", [])
 
     @callback
@@ -628,6 +632,17 @@ class GrocerySaverCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             self.list_done = len(done_uids)
             basket = basket if basket is not None else (self.data or {})
             self.list_rows = shopping.build_view(open_items, self.meta, basket.get("rows"), self.list_order, STORE_NAMES)
+            aisle_rows = (self.list_rows if self.list_order == "aisle" else
+                          shopping.build_view(open_items, self.meta, basket.get("rows"), "aisle", STORE_NAMES))
+            here = [r for r in aisle_rows if not self.shop_at or r["store"] in (self.shop_at, None)]
+            last = None  # re-mark group headers after filtering
+            self.shop_rows = []
+            for r in here:
+                r2 = {**r, "header": r["group"] != last}
+                last = r["group"]
+                self.shop_rows.append(r2)
+            self.shop_elsewhere = [{"name": r["name"], "qty": r["qty"], "store": r["store"], "price": r["price"]}
+                                   for r in aisle_rows if self.shop_at and r["store"] not in (self.shop_at, None)]
             if self.edit_uid and all(r["uid"] != self.edit_uid for r in self.list_rows):
                 self.edit_uid = None
             # Keep aisle/notes for things on the list or bought before; drop the rest.
@@ -762,6 +777,10 @@ class GrocerySaverCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         line = shopping.with_qty(sugg[index]["name"], qty)
         await self.async_add_items([line])
         return line
+
+    async def async_set_shop_at(self, store: str) -> None:
+        self.shop_at = store if store in STORE_NAMES.values() else ""
+        await self.async_update_list_view()
 
     async def async_set_order(self, order: str) -> None:
         self.list_order = "store" if order == "store" else "aisle"

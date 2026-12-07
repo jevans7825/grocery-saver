@@ -128,6 +128,16 @@ async def test_shopping_list_services(hass):
         assert st.attributes["order"] == "store"
         assert {r["summary"] for r in st.attributes["rows"]} == {"3 x Milk 2L", "Tim Tams", "Eggs", "2 x Bread"}
         assert st.attributes["rows"][0]["group"] == "Aldi"
+
+        # Shop mode: only what's cheapest at the store you're in, by aisle
+        await hass.services.async_call("select", "select_option", {"entity_id": "select.grocery_saver_shopping_at",
+                                                                    "option": "Woolworths"}, blocking=True)
+        await hass.async_block_till_done(wait_background_tasks=True)
+        sm = hass.states.get("sensor.grocery_saver_shop_mode")
+        assert sm.attributes["shop_at"] == "Woolworths"
+        assert all(r["store"] in ("Woolworths", None) for r in sm.attributes["rows"])
+        assert [e["name"] for e in sm.attributes["elsewhere"]] == ["Milk 2L"]
+        assert sm.attributes["rows"][0]["header"] is True
     assert await hass.config_entries.async_unload(entry.entry_id)
 
 

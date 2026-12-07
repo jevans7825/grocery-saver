@@ -17,7 +17,7 @@ from .compare import STORE_NAMES, list_name_for
 from .const import DOMAIN, device_info
 from .coordinator import GrocerySaverCoordinator
 
-BIG_ATTRS = frozenset({"split_by_store", "rows", "specials", "fake_specials", "unpriced", "results", "deals", "fake", "pending", "candidates", "suggestions", "aisles"})
+BIG_ATTRS = frozenset({"split_by_store", "rows", "specials", "fake_specials", "unpriced", "results", "deals", "fake", "pending", "candidates", "suggestions", "aisles", "elsewhere"})
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -105,7 +105,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_e
     entities.append(WatchDealsSensor(coordinator, entry))
     entities += [ShoppingListSensor(coordinator, entry), BuyAgainSensor(coordinator, entry),
                  EditingSensor(coordinator, entry), GrocerySpendSensor(coordinator, entry),
-                 WeekSpendSensor(coordinator, entry)]
+                 WeekSpendSensor(coordinator, entry), ShopModeSensor(coordinator, entry)]
     async_add_entities(entities)
 
 
@@ -381,3 +381,29 @@ class WeekSpendSensor(GrocerySpendSensor):
         from homeassistant.util import dt as dt_util
 
         return self.coordinator.receipts.stats(dt_util.now().date(), self.coordinator.weekly_budget)["week"]
+
+
+class ShopModeSensor(_ListSensor):
+    """What to pick up in the store you're in, by aisle."""
+
+    _attr_name = "Shop mode"
+    _attr_icon = "mdi:cart-outline"
+    _attr_native_unit_of_measurement = "items"
+    _key = "shop_mode"
+
+    @property
+    def native_value(self) -> int:
+        return len(self.coordinator.shop_rows)
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        c = self.coordinator
+        priced = [r["price"] for r in c.shop_rows if r.get("price") is not None]
+        return {
+            "rows": c.shop_rows,
+            "shop_at": c.shop_at or None,
+            "elsewhere": c.shop_elsewhere,
+            "estimate": round(sum(priced), 2),
+            "ticked": c.list_done,
+            "last_ticked": c.last_ticked["summary"] if c.last_ticked else None,
+        }
