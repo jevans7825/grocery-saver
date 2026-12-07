@@ -96,6 +96,14 @@ def test_verdicts():
     c.prune_history(h4, "2026-06-01")
     assert h4["k"]["points"] == [["2026-02-01", 2, None], ["2026-11-01", 3, None]]
 
+def test_rank_search_no_size_only_matches():
+    res = c.rank_search("nutella 1kg", {
+        "aldi": [P("aldi","1","Mandarins 1kg",3.99), P("aldi","2","Ferrero Nutella 900g",11.99)],
+        "woolworths": [P("woolworths","3","Nutella Hazelnut Spread 1kg",14.8)]})
+    assert [p.product_id for p in res] == ["2", "3"]  # Aldi near miss (900g) kept, mandarins dropped
+    res = c.rank_search("nutella 2kg", {"aldi": [P("aldi","1","Mandarins 1kg",3.99), P("aldi","2","Ferrero Nutella 900g",11.99)]})
+    assert [p.product_id for p in res] == ["2"]
+
 if __name__ == "__main__":
     for k, f in list(globals().items()):
         if k.startswith("test_"): f(); print("ok", k)

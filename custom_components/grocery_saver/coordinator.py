@@ -110,7 +110,8 @@ class GrocerySaverCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         per_store: dict[str, list[Product]] = {}
         for name, res in zip(names, found):
             if isinstance(res, Exception):
-                self.search_errors.append(str(res))
+                if str(res) not in self.search_errors:
+                    self.search_errors.append(str(res))
                 if "bot check" in str(res) or "HTTP 403" in str(res) or "HTTP 429" in str(res):
                     self.store_status[name]["paused_until"] = time.time() + BLOCKED_PAUSE_SECONDS
                 continue
