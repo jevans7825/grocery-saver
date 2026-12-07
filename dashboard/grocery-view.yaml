@@ -6,504 +6,1317 @@ max_columns: 3
 sections:
 - type: grid
   cards:
-  - type: markdown
-    card_mod:
-      style: 'ha-card { border-radius: 20px; padding: 4px 6px; }
-
-        '
-    content: '{% set s = ''sensor.grocery_saver_cheapest_split_total'' %}
-
-      {% set n = state_attr(s,''items_total'') | int(0) %}
-
-      {% set used = state_attr(s,''stores_used'') or [] %}
-
-      {% set best = states(''sensor.grocery_saver_best_single_store'') %}
-
-      {% set bt = state_attr(''sensor.grocery_saver_best_single_store'',''total'') %}
-
-      {% set bp = state_attr(''sensor.grocery_saver_best_single_store'',''priced'') | int(0) %}
-
-      <font color="grey">CHEAPEST SPLIT · {{ used | count }} STORE{{ ''S'' if used|count != 1 }}</font>
-
-
-      # ${{ ''%.2f'' | format(states(s) | float(0)) }}
-
-
-      {% if best not in [''unknown'',''unavailable'',''None''] %}
-
-      {{ best }} alone covers {{ bp }} of {{ n }} for **${{ ''%.2f'' | format(bt | float(0)) }}**.
-
-      {% endif %}
-
-      {% set sv = states(''sensor.grocery_saver_savings_from_splitting'') | float(0) %}
-
-      {% if sv > 0 %}🐷 Splitting saves **${{ ''%.2f'' | format(sv) }}** on those items.{% endif %}
-
-      {% set un = state_attr(s,''unpriced'') or [] %}
-
-      {% if un %}<br><font color="grey">Not found: {{ un | join('', '') }}</font>{% endif %}
-
-      '
-  - type: horizontal-stack
+  - type: custom:button-card
+    entity: sensor.grocery_saver_cheapest_split_total
+    show_icon: false
+    show_name: false
+    show_state: false
+    tap_action:
+      action: none
+    custom_fields:
+      label: '[[[ const u = entity.attributes.stores_used || []; return ''CHEAPEST BASKET · '' + u.length + (u.length === 1 ? '' STORE'' : '' STORES''); ]]]'
+      total: '[[[ return ''$'' + Number(entity.state || 0).toFixed(2); ]]]'
+      savings: "[[[\n          const s = Number(states['sensor.grocery_saver_savings_from_splitting'].state || 0);\n          return s > 0 ? '<ha-icon icon=\"mdi:piggy-bank-outline\"></ha-icon> Save $' + s.toFixed(2) + ' by splitting' : '';\n        ]]]"
+      sub: "[[[\n          const a = entity.attributes, b = states['sensor.grocery_saver_best_single_store'];\n          if (!a.items_total) return 'Add items to your shopping list to compare prices.';\n          let t = a.items_priced + ' of ' + a.items_total + ' items priced';\n          if (b && b.state && !['unknown','unavailable','None'].includes(b.state))\n            t += ' · ' + b.state + ' alone covers ' + b.attributes.priced + ' for $' + Number(b.attributes.total || 0).toFixed(2);\n          return t;\n        ]]]"
+      missing: '[[[ const u = entity.attributes.unpriced || []; return u.length ? ''Not found: '' + u.join('', '') : ''''; ]]]'
+    styles:
+      card:
+      - padding: 22px 24px
+      - border-radius: 22px
+      - border: none
+      - background: 'linear-gradient(135deg, #0f5132 0%, #146c43 55%, #198754 100%)'
+      - color: white
+      grid:
+      - grid-template-areas: '"label label" "total savings" "sub sub" "missing missing"'
+      - grid-template-columns: 1fr auto
+      - row-gap: 4px
+      - text-align: left
+      custom_fields:
+        label:
+        - font-size: 12px
+        - letter-spacing: 0.12em
+        - opacity: '0.8'
+        - justify-self: start
+        total:
+        - font-size: 44px
+        - font-weight: '700'
+        - line-height: '1.1'
+        - justify-self: start
+        savings:
+        - align-self: center
+        - background: rgba(255,255,255,0.16)
+        - padding: 6px 12px
+        - border-radius: 999px
+        - font-size: 13px
+        - --mdc-icon-size: 16px
+        - white-space: nowrap
+        sub:
+        - font-size: 14px
+        - opacity: '0.9'
+        - justify-self: start
+        missing:
+        - font-size: 12px
+        - opacity: '0.7'
+        - justify-self: start
+  - type: grid
+    columns: 3
+    square: false
     cards:
-    - type: custom:mushroom-template-card
+    - type: custom:button-card
       entity: sensor.grocery_saver_woolworths_total
-      primary: ${{ '%.2f' | format(states(entity) | float(0)) }}
-      secondary: '{{ state_attr(entity,''priced'') }}/{{ state_attr(entity,''items_total'') }} priced{% if state_attr(entity,''working'') == false %} ⚠️{% endif %}'
-      icon: mdi:cart
-      icon_color: green
-      layout: vertical
+      show_icon: false
+      show_name: false
+      show_state: false
       tap_action:
         action: more-info
-      card_mod:
-        style: "ha-card {\n  {% if states('sensor.grocery_saver_best_single_store') == state_attr(config.entity,'store') %}\n  border: 2px solid rgb(var(--rgb-green)); {% endif %}\n}\n"
-    - type: custom:mushroom-template-card
+      custom_fields:
+        badge: <span>W</span>
+        name: Woolworths
+        best: '[[[ const b = states[''sensor.grocery_saver_best_single_store'']; return b && b.state === ''Woolworths'' ? ''BEST'' : ''''; ]]]'
+        total: '[[[ return ''$'' + Number(entity.state || 0).toFixed(2); ]]]'
+        bar: "[[[\n              const a = entity.attributes, n = a.items_total || 0, p = a.priced || 0;\n              const pct = n ? Math.round(100 * p / n) : 0;\n              return `<div style=\"height:6px;border-radius:3px;background:var(--divider-color);overflow:hidden\">\n                        <div style=\"height:100%;width:${pct}%;background:#178841\"></div></div>`;\n            ]]]"
+        cover: "[[[\n              const a = entity.attributes;\n              if (a.working === false) return '<ha-icon icon=\"mdi:alert-circle-outline\" style=\"--mdc-icon-size:14px;color:var(--warning-color)\"></ha-icon> ' + (a.paused_until ? 'Paused, retrying later' : 'Not reachable');\n              return (a.priced || 0) + ' of ' + (a.items_total || 0) + ' items' + (a.specials ? ' · ' + a.specials + ' on special' : '');\n            ]]]"
+      styles:
+        card:
+        - padding: 16px
+        - border-radius: 18px
+        - border: 1px solid var(--divider-color)
+        - box-shadow: none
+        - border-top: '4px solid #178841'
+        grid:
+        - grid-template-areas: '"badge name best" "total total total" "bar bar bar" "cover cover cover"'
+        - grid-template-columns: auto 1fr auto
+        - row-gap: 8px
+        - column-gap: 8px
+        - text-align: left
+        custom_fields:
+          badge:
+          - width: 26px
+          - height: 26px
+          - border-radius: 8px
+          - background: '#178841'
+          - color: white
+          - font-weight: '700'
+          - font-size: 13px
+          - display: flex
+          - align-items: center
+          - justify-content: center
+          name:
+          - font-weight: '600'
+          - justify-self: start
+          - align-self: center
+          best:
+          - font-size: 10px
+          - font-weight: '700'
+          - letter-spacing: 0.08em
+          - color: '#178841'
+          - border: '1px solid #178841'
+          - border-radius: 999px
+          - padding: 2px 8px
+          - align-self: center
+          total:
+          - font-size: 26px
+          - font-weight: '700'
+          - justify-self: start
+          bar:
+          - width: 100%
+          cover:
+          - font-size: 12px
+          - color: var(--secondary-text-color)
+          - justify-self: start
+    - type: custom:button-card
       entity: sensor.grocery_saver_coles_total
-      primary: ${{ '%.2f' | format(states(entity) | float(0)) }}
-      secondary: '{{ state_attr(entity,''priced'') }}/{{ state_attr(entity,''items_total'') }} priced{% if state_attr(entity,''working'') == false %} ⚠️{% endif %}'
-      icon: mdi:cart
-      icon_color: red
-      layout: vertical
+      show_icon: false
+      show_name: false
+      show_state: false
       tap_action:
         action: more-info
-      card_mod:
-        style: "ha-card {\n  {% if states('sensor.grocery_saver_best_single_store') == state_attr(config.entity,'store') %}\n  border: 2px solid rgb(var(--rgb-green)); {% endif %}\n}\n"
-    - type: custom:mushroom-template-card
+      custom_fields:
+        badge: <span>C</span>
+        name: Coles
+        best: '[[[ const b = states[''sensor.grocery_saver_best_single_store'']; return b && b.state === ''Coles'' ? ''BEST'' : ''''; ]]]'
+        total: '[[[ return ''$'' + Number(entity.state || 0).toFixed(2); ]]]'
+        bar: "[[[\n              const a = entity.attributes, n = a.items_total || 0, p = a.priced || 0;\n              const pct = n ? Math.round(100 * p / n) : 0;\n              return `<div style=\"height:6px;border-radius:3px;background:var(--divider-color);overflow:hidden\">\n                        <div style=\"height:100%;width:${pct}%;background:#e01a22\"></div></div>`;\n            ]]]"
+        cover: "[[[\n              const a = entity.attributes;\n              if (a.working === false) return '<ha-icon icon=\"mdi:alert-circle-outline\" style=\"--mdc-icon-size:14px;color:var(--warning-color)\"></ha-icon> ' + (a.paused_until ? 'Paused, retrying later' : 'Not reachable');\n              return (a.priced || 0) + ' of ' + (a.items_total || 0) + ' items' + (a.specials ? ' · ' + a.specials + ' on special' : '');\n            ]]]"
+      styles:
+        card:
+        - padding: 16px
+        - border-radius: 18px
+        - border: 1px solid var(--divider-color)
+        - box-shadow: none
+        - border-top: '4px solid #e01a22'
+        grid:
+        - grid-template-areas: '"badge name best" "total total total" "bar bar bar" "cover cover cover"'
+        - grid-template-columns: auto 1fr auto
+        - row-gap: 8px
+        - column-gap: 8px
+        - text-align: left
+        custom_fields:
+          badge:
+          - width: 26px
+          - height: 26px
+          - border-radius: 8px
+          - background: '#e01a22'
+          - color: white
+          - font-weight: '700'
+          - font-size: 13px
+          - display: flex
+          - align-items: center
+          - justify-content: center
+          name:
+          - font-weight: '600'
+          - justify-self: start
+          - align-self: center
+          best:
+          - font-size: 10px
+          - font-weight: '700'
+          - letter-spacing: 0.08em
+          - color: '#e01a22'
+          - border: '1px solid #e01a22'
+          - border-radius: 999px
+          - padding: 2px 8px
+          - align-self: center
+          total:
+          - font-size: 26px
+          - font-weight: '700'
+          - justify-self: start
+          bar:
+          - width: 100%
+          cover:
+          - font-size: 12px
+          - color: var(--secondary-text-color)
+          - justify-self: start
+    - type: custom:button-card
       entity: sensor.grocery_saver_aldi_total
-      primary: ${{ '%.2f' | format(states(entity) | float(0)) }}
-      secondary: '{{ state_attr(entity,''priced'') }}/{{ state_attr(entity,''items_total'') }} priced{% if state_attr(entity,''working'') == false %} ⚠️{% endif %}'
-      icon: mdi:cart
-      icon_color: blue
-      layout: vertical
+      show_icon: false
+      show_name: false
+      show_state: false
       tap_action:
         action: more-info
-      card_mod:
-        style: "ha-card {\n  {% if states('sensor.grocery_saver_best_single_store') == state_attr(config.entity,'store') %}\n  border: 2px solid rgb(var(--rgb-green)); {% endif %}\n}\n"
-  - type: custom:mushroom-chips-card
-    alignment: center
-    chips:
-    - type: action
-      icon: mdi:refresh
-      tap_action:
-        action: perform-action
-        perform_action: grocery_saver.refresh
-    - type: template
-      icon: mdi:sale
-      icon_color: orange
-      content: '{{ (state_attr(''sensor.grocery_saver_items_to_buy'',''specials'') or []) | count }} on special'
-    - type: template
-      icon: mdi:clock-outline
-      content: Checked {{ relative_time(states.sensor.grocery_saver_cheapest_split_total.last_updated) }} ago
+      custom_fields:
+        badge: <span>A</span>
+        name: Aldi
+        best: '[[[ const b = states[''sensor.grocery_saver_best_single_store'']; return b && b.state === ''Aldi'' ? ''BEST'' : ''''; ]]]'
+        total: '[[[ return ''$'' + Number(entity.state || 0).toFixed(2); ]]]'
+        bar: "[[[\n              const a = entity.attributes, n = a.items_total || 0, p = a.priced || 0;\n              const pct = n ? Math.round(100 * p / n) : 0;\n              return `<div style=\"height:6px;border-radius:3px;background:var(--divider-color);overflow:hidden\">\n                        <div style=\"height:100%;width:${pct}%;background:#1d4fa3\"></div></div>`;\n            ]]]"
+        cover: "[[[\n              const a = entity.attributes;\n              if (a.working === false) return '<ha-icon icon=\"mdi:alert-circle-outline\" style=\"--mdc-icon-size:14px;color:var(--warning-color)\"></ha-icon> ' + (a.paused_until ? 'Paused, retrying later' : 'Not reachable');\n              return (a.priced || 0) + ' of ' + (a.items_total || 0) + ' items' + (a.specials ? ' · ' + a.specials + ' on special' : '');\n            ]]]"
+      styles:
+        card:
+        - padding: 16px
+        - border-radius: 18px
+        - border: 1px solid var(--divider-color)
+        - box-shadow: none
+        - border-top: '4px solid #1d4fa3'
+        grid:
+        - grid-template-areas: '"badge name best" "total total total" "bar bar bar" "cover cover cover"'
+        - grid-template-columns: auto 1fr auto
+        - row-gap: 8px
+        - column-gap: 8px
+        - text-align: left
+        custom_fields:
+          badge:
+          - width: 26px
+          - height: 26px
+          - border-radius: 8px
+          - background: '#1d4fa3'
+          - color: white
+          - font-weight: '700'
+          - font-size: 13px
+          - display: flex
+          - align-items: center
+          - justify-content: center
+          name:
+          - font-weight: '600'
+          - justify-self: start
+          - align-self: center
+          best:
+          - font-size: 10px
+          - font-weight: '700'
+          - letter-spacing: 0.08em
+          - color: '#1d4fa3'
+          - border: '1px solid #1d4fa3'
+          - border-radius: 999px
+          - padding: 2px 8px
+          - align-self: center
+          total:
+          - font-size: 26px
+          - font-weight: '700'
+          - justify-self: start
+          bar:
+          - width: 100%
+          cover:
+          - font-size: 12px
+          - color: var(--secondary-text-color)
+          - justify-self: start
+  - type: custom:button-card
+    icon: mdi:refresh
+    name: Refresh prices
+    tap_action:
+      action: perform-action
+      perform_action: grocery_saver.refresh
+      haptic: light
+    layout: icon_name
+    styles:
+      card:
+      - padding: 10px 14px
+      - border-radius: 999px
+      - border: 1px solid var(--divider-color)
+      - box-shadow: none
+      icon:
+      - width: 18px
+      name:
+      - font-size: 13px
+      - justify-self: start
+  - type: markdown
+    text_only: true
+    content: '{% set ns = namespace(bad=[]) %}{% for k in [''woolworths'',''coles'',''aldi''] %}{% set e = ''sensor.grocery_saver_'' ~ k ~ ''_total'' %}{% if state_attr(e,''working'') == false %}{% set ns.bad = ns.bad + [state_attr(e,''store'')] %}{% endif %}{% endfor %}<small>{% if ns.bad %}<ha-icon icon="mdi:alert-circle-outline"></ha-icon> {{ ns.bad | join('', '') }} not reachable right now; showing last known prices. {% endif %}Online prices for each store''s default location. Checked {{ relative_time(states.sensor.grocery_saver_cheapest_split_total.last_updated) }} ago.</small>'
 - type: grid
   cards:
   - type: heading
     heading: Find a product
     icon: mdi:magnify
+    badges: []
   - type: entities
+    card_mod:
+      style: 'ha-card { border-radius: 18px; border: 1px solid var(--divider-color); box-shadow: none; }'
     entities:
     - entity: text.grocery_saver_product_search
-      name: Search Woolworths, Coles & Aldi
+      name: Search Woolworths, Coles and Aldi
+      icon: mdi:magnify
   - type: markdown
-    visibility:
-    - condition: state
-      entity: sensor.grocery_saver_search_results
-      state_not: unavailable
-    content: '{% set s=''sensor.grocery_saver_search_results'' %}{% set st=state_attr(s,''status'') %}{% if st==''searching'' %}🔎 Searching for **{{ state_attr(s,''query'') }}**…{% elif st==''done'' and states(s)|int(0)==0 %}Nothing found for **{{ state_attr(s,''query'') }}**.{% elif st==''done'' %}<font color="grey">Cheapest first. Tap to add to the list, hold to add 2.</font>{% endif %}{% if state_attr(s,''errors'') %}<br>⚠️ {{ state_attr(s,''errors'')|join(''; '') }}{% endif %}'
     text_only: true
-  - type: custom:mushroom-template-card
+    content: '{% set s = ''sensor.grocery_saver_search_results'' %}{% set st = state_attr(s,''status'') %}{% if st == ''searching'' %}<ha-icon icon="mdi:loading"></ha-icon> Searching for <b>{{ state_attr(s,''query'') }}</b>…{% elif st == ''done'' and states(s)|int(0) == 0 %}No matches for <b>{{ state_attr(s,''query'') }}</b>. Try fewer words.{% elif st == ''done'' %}<small>{{ states(s) }} results, cheapest first. Tap to add · hold to add 2</small>{% endif %}{% for e in state_attr(s,''errors'') or [] %}<br><small><ha-icon icon="mdi:alert-circle-outline"></ha-icon> {{ e }}</small>{% endfor %}'
+  - type: custom:button-card
     entity: sensor.grocery_saver_search_results
-    primary: '{% set r = ((state_attr(''sensor.grocery_saver_search_results'',''results'') or []) + [{}] * 12)[0] %}{{ r.get(''name'') }}'
-    secondary: '{% set r = ((state_attr(''sensor.grocery_saver_search_results'',''results'') or []) + [{}] * 12)[0] %}{{ r.get(''store'') }} · ${{ ''%.2f'' | format(r.get(''price'') | float(0)) }}{% if r.get(''was'') %} (was ${{ ''%.2f'' | format(r.get(''was'') | float(0)) }}){% endif %}{% if r.get(''unit'') %} · {{ r.get(''unit'') }}{% endif %}{% set vd = r.get(''verdict'') %}{% if vd == ''great'' %}
-
-      🔥 {{ r.get(''reason'') }}{% elif vd == ''good'' %}
-
-      ✅ {{ r.get(''reason'') }}{% elif vd == ''not_a_deal'' %}
-
-      ⚠️ {{ r.get(''reason'') }}{% endif %}'
-    icon: mdi:cart-plus
-    icon_color: '{% set r = ((state_attr(''sensor.grocery_saver_search_results'',''results'') or []) + [{}] * 12)[0] %}{{ {''Woolworths'':''green'',''Coles'':''red'',''Aldi'':''blue''}.get(r.get(''store''),''grey'') }}'
-    badge_icon: '{% set r = ((state_attr(''sensor.grocery_saver_search_results'',''results'') or []) + [{}] * 12)[0] %}{{ ''mdi:sale'' if r.get(''special'') }}'
-    badge_color: orange
-    multiline_secondary: true
-    tap_action:
-      action: perform-action
-      perform_action: grocery_saver.add_search_result
-      data:
-        index: 1
-    hold_action:
-      action: perform-action
-      perform_action: grocery_saver.add_search_result
-      data:
-        index: 1
-        qty: 2
+    show_icon: false
+    show_name: false
+    show_state: false
+    triggers_update:
+    - sensor.grocery_saver_search_results
     visibility:
     - condition: numeric_state
       entity: sensor.grocery_saver_search_results
       above: 0.5
-  - type: custom:mushroom-template-card
-    entity: sensor.grocery_saver_search_results
-    primary: '{% set r = ((state_attr(''sensor.grocery_saver_search_results'',''results'') or []) + [{}] * 12)[1] %}{{ r.get(''name'') }}'
-    secondary: '{% set r = ((state_attr(''sensor.grocery_saver_search_results'',''results'') or []) + [{}] * 12)[1] %}{{ r.get(''store'') }} · ${{ ''%.2f'' | format(r.get(''price'') | float(0)) }}{% if r.get(''was'') %} (was ${{ ''%.2f'' | format(r.get(''was'') | float(0)) }}){% endif %}{% if r.get(''unit'') %} · {{ r.get(''unit'') }}{% endif %}{% set vd = r.get(''verdict'') %}{% if vd == ''great'' %}
-
-      🔥 {{ r.get(''reason'') }}{% elif vd == ''good'' %}
-
-      ✅ {{ r.get(''reason'') }}{% elif vd == ''not_a_deal'' %}
-
-      ⚠️ {{ r.get(''reason'') }}{% endif %}'
-    icon: mdi:cart-plus
-    icon_color: '{% set r = ((state_attr(''sensor.grocery_saver_search_results'',''results'') or []) + [{}] * 12)[1] %}{{ {''Woolworths'':''green'',''Coles'':''red'',''Aldi'':''blue''}.get(r.get(''store''),''grey'') }}'
-    badge_icon: '{% set r = ((state_attr(''sensor.grocery_saver_search_results'',''results'') or []) + [{}] * 12)[1] %}{{ ''mdi:sale'' if r.get(''special'') }}'
-    badge_color: orange
-    multiline_secondary: true
     tap_action:
       action: perform-action
       perform_action: grocery_saver.add_search_result
       data:
-        index: 2
+        index: 1
+      haptic: success
     hold_action:
       action: perform-action
       perform_action: grocery_saver.add_search_result
       data:
-        index: 2
+        index: 1
         qty: 2
+      haptic: success
+    custom_fields:
+      badge: '[[[ const r = (states[''sensor.grocery_saver_search_results''].attributes.results || [])[0] || {}; return ''<span>'' + (r.store || ''?'').charAt(0) + ''</span>''; ]]]'
+      title: '[[[ const r = (states[''sensor.grocery_saver_search_results''].attributes.results || [])[0] || {}; return r.name || ''''; ]]]'
+      meta: "[[[\n              const r = (states['sensor.grocery_saver_search_results'].attributes.results || [])[0] || {}; let t = (r.store || '') + (r.unit ? ' · ' + r.unit : '');\n              const v = {great:['mdi:fire','#e8590c'], good:['mdi:check-decagram','#2f9e44'], not_a_deal:['mdi:alert-outline','#e67700']}[r.verdict];\n              if (v) t += '<br><span style=\"color:' + v[1] + '\"><ha-icon icon=\"' + v[0] + '\" style=\"--mdc-icon-size:13px\"></ha-icon> ' + (r.reason || '') + '</span>';\n              else if (r.special) t += '<br><span style=\"color:#e67700\">On special · checking history</span>';\n              return t;\n            ]]]"
+      price: '[[[ const r = (states[''sensor.grocery_saver_search_results''].attributes.results || [])[0] || {}; return ''$'' + Number(r.price || 0).toFixed(2); ]]]'
+      was: '[[[ const r = (states[''sensor.grocery_saver_search_results''].attributes.results || [])[0] || {}; return r.was ? ''$'' + Number(r.was).toFixed(2) : ''''; ]]]'
+      add: <ha-icon icon="mdi:plus-circle"></ha-icon>
+    styles:
+      card:
+      - padding: 12px 14px
+      - border-radius: 14px
+      - border: 1px solid var(--divider-color)
+      - box-shadow: none
+      grid:
+      - grid-template-areas: '"badge title price add" "badge meta was add"'
+      - grid-template-columns: 32px 1fr auto 32px
+      - column-gap: 10px
+      - row-gap: 2px
+      - text-align: left
+      custom_fields:
+        badge:
+        - width: 30px
+        - height: 30px
+        - border-radius: 9px
+        - color: white
+        - font-weight: '700'
+        - display: flex
+        - align-items: center
+        - justify-content: center
+        - align-self: center
+        - background: '[[[ const r = (states[''sensor.grocery_saver_search_results''].attributes.results || [])[0] || {}; return ({Woolworths:''#178841'',Coles:''#e01a22'',Aldi:''#1d4fa3''})[r.store] || ''var(--disabled-color)''; ]]]'
+        title:
+        - font-weight: '500'
+        - font-size: 14px
+        - justify-self: start
+        - white-space: normal
+        - overflow: hidden
+        - display: -webkit-box
+        - -webkit-line-clamp: '2'
+        - -webkit-box-orient: vertical
+        meta:
+        - font-size: 12px
+        - color: var(--secondary-text-color)
+        - justify-self: start
+        - white-space: normal
+        price:
+        - font-weight: '700'
+        - font-size: 16px
+        - justify-self: end
+        was:
+        - font-size: 12px
+        - color: var(--secondary-text-color)
+        - text-decoration: line-through
+        - justify-self: end
+        add:
+        - color: var(--primary-color)
+        - align-self: center
+        - --mdc-icon-size: 26px
+  - type: custom:button-card
+    entity: sensor.grocery_saver_search_results
+    show_icon: false
+    show_name: false
+    show_state: false
+    triggers_update:
+    - sensor.grocery_saver_search_results
     visibility:
     - condition: numeric_state
       entity: sensor.grocery_saver_search_results
       above: 1.5
-  - type: custom:mushroom-template-card
-    entity: sensor.grocery_saver_search_results
-    primary: '{% set r = ((state_attr(''sensor.grocery_saver_search_results'',''results'') or []) + [{}] * 12)[2] %}{{ r.get(''name'') }}'
-    secondary: '{% set r = ((state_attr(''sensor.grocery_saver_search_results'',''results'') or []) + [{}] * 12)[2] %}{{ r.get(''store'') }} · ${{ ''%.2f'' | format(r.get(''price'') | float(0)) }}{% if r.get(''was'') %} (was ${{ ''%.2f'' | format(r.get(''was'') | float(0)) }}){% endif %}{% if r.get(''unit'') %} · {{ r.get(''unit'') }}{% endif %}{% set vd = r.get(''verdict'') %}{% if vd == ''great'' %}
-
-      🔥 {{ r.get(''reason'') }}{% elif vd == ''good'' %}
-
-      ✅ {{ r.get(''reason'') }}{% elif vd == ''not_a_deal'' %}
-
-      ⚠️ {{ r.get(''reason'') }}{% endif %}'
-    icon: mdi:cart-plus
-    icon_color: '{% set r = ((state_attr(''sensor.grocery_saver_search_results'',''results'') or []) + [{}] * 12)[2] %}{{ {''Woolworths'':''green'',''Coles'':''red'',''Aldi'':''blue''}.get(r.get(''store''),''grey'') }}'
-    badge_icon: '{% set r = ((state_attr(''sensor.grocery_saver_search_results'',''results'') or []) + [{}] * 12)[2] %}{{ ''mdi:sale'' if r.get(''special'') }}'
-    badge_color: orange
-    multiline_secondary: true
     tap_action:
       action: perform-action
       perform_action: grocery_saver.add_search_result
       data:
-        index: 3
+        index: 2
+      haptic: success
     hold_action:
       action: perform-action
       perform_action: grocery_saver.add_search_result
       data:
-        index: 3
+        index: 2
         qty: 2
+      haptic: success
+    custom_fields:
+      badge: '[[[ const r = (states[''sensor.grocery_saver_search_results''].attributes.results || [])[1] || {}; return ''<span>'' + (r.store || ''?'').charAt(0) + ''</span>''; ]]]'
+      title: '[[[ const r = (states[''sensor.grocery_saver_search_results''].attributes.results || [])[1] || {}; return r.name || ''''; ]]]'
+      meta: "[[[\n              const r = (states['sensor.grocery_saver_search_results'].attributes.results || [])[1] || {}; let t = (r.store || '') + (r.unit ? ' · ' + r.unit : '');\n              const v = {great:['mdi:fire','#e8590c'], good:['mdi:check-decagram','#2f9e44'], not_a_deal:['mdi:alert-outline','#e67700']}[r.verdict];\n              if (v) t += '<br><span style=\"color:' + v[1] + '\"><ha-icon icon=\"' + v[0] + '\" style=\"--mdc-icon-size:13px\"></ha-icon> ' + (r.reason || '') + '</span>';\n              else if (r.special) t += '<br><span style=\"color:#e67700\">On special · checking history</span>';\n              return t;\n            ]]]"
+      price: '[[[ const r = (states[''sensor.grocery_saver_search_results''].attributes.results || [])[1] || {}; return ''$'' + Number(r.price || 0).toFixed(2); ]]]'
+      was: '[[[ const r = (states[''sensor.grocery_saver_search_results''].attributes.results || [])[1] || {}; return r.was ? ''$'' + Number(r.was).toFixed(2) : ''''; ]]]'
+      add: <ha-icon icon="mdi:plus-circle"></ha-icon>
+    styles:
+      card:
+      - padding: 12px 14px
+      - border-radius: 14px
+      - border: 1px solid var(--divider-color)
+      - box-shadow: none
+      grid:
+      - grid-template-areas: '"badge title price add" "badge meta was add"'
+      - grid-template-columns: 32px 1fr auto 32px
+      - column-gap: 10px
+      - row-gap: 2px
+      - text-align: left
+      custom_fields:
+        badge:
+        - width: 30px
+        - height: 30px
+        - border-radius: 9px
+        - color: white
+        - font-weight: '700'
+        - display: flex
+        - align-items: center
+        - justify-content: center
+        - align-self: center
+        - background: '[[[ const r = (states[''sensor.grocery_saver_search_results''].attributes.results || [])[1] || {}; return ({Woolworths:''#178841'',Coles:''#e01a22'',Aldi:''#1d4fa3''})[r.store] || ''var(--disabled-color)''; ]]]'
+        title:
+        - font-weight: '500'
+        - font-size: 14px
+        - justify-self: start
+        - white-space: normal
+        - overflow: hidden
+        - display: -webkit-box
+        - -webkit-line-clamp: '2'
+        - -webkit-box-orient: vertical
+        meta:
+        - font-size: 12px
+        - color: var(--secondary-text-color)
+        - justify-self: start
+        - white-space: normal
+        price:
+        - font-weight: '700'
+        - font-size: 16px
+        - justify-self: end
+        was:
+        - font-size: 12px
+        - color: var(--secondary-text-color)
+        - text-decoration: line-through
+        - justify-self: end
+        add:
+        - color: var(--primary-color)
+        - align-self: center
+        - --mdc-icon-size: 26px
+  - type: custom:button-card
+    entity: sensor.grocery_saver_search_results
+    show_icon: false
+    show_name: false
+    show_state: false
+    triggers_update:
+    - sensor.grocery_saver_search_results
     visibility:
     - condition: numeric_state
       entity: sensor.grocery_saver_search_results
       above: 2.5
-  - type: custom:mushroom-template-card
-    entity: sensor.grocery_saver_search_results
-    primary: '{% set r = ((state_attr(''sensor.grocery_saver_search_results'',''results'') or []) + [{}] * 12)[3] %}{{ r.get(''name'') }}'
-    secondary: '{% set r = ((state_attr(''sensor.grocery_saver_search_results'',''results'') or []) + [{}] * 12)[3] %}{{ r.get(''store'') }} · ${{ ''%.2f'' | format(r.get(''price'') | float(0)) }}{% if r.get(''was'') %} (was ${{ ''%.2f'' | format(r.get(''was'') | float(0)) }}){% endif %}{% if r.get(''unit'') %} · {{ r.get(''unit'') }}{% endif %}{% set vd = r.get(''verdict'') %}{% if vd == ''great'' %}
-
-      🔥 {{ r.get(''reason'') }}{% elif vd == ''good'' %}
-
-      ✅ {{ r.get(''reason'') }}{% elif vd == ''not_a_deal'' %}
-
-      ⚠️ {{ r.get(''reason'') }}{% endif %}'
-    icon: mdi:cart-plus
-    icon_color: '{% set r = ((state_attr(''sensor.grocery_saver_search_results'',''results'') or []) + [{}] * 12)[3] %}{{ {''Woolworths'':''green'',''Coles'':''red'',''Aldi'':''blue''}.get(r.get(''store''),''grey'') }}'
-    badge_icon: '{% set r = ((state_attr(''sensor.grocery_saver_search_results'',''results'') or []) + [{}] * 12)[3] %}{{ ''mdi:sale'' if r.get(''special'') }}'
-    badge_color: orange
-    multiline_secondary: true
     tap_action:
       action: perform-action
       perform_action: grocery_saver.add_search_result
       data:
-        index: 4
+        index: 3
+      haptic: success
     hold_action:
       action: perform-action
       perform_action: grocery_saver.add_search_result
       data:
-        index: 4
+        index: 3
         qty: 2
+      haptic: success
+    custom_fields:
+      badge: '[[[ const r = (states[''sensor.grocery_saver_search_results''].attributes.results || [])[2] || {}; return ''<span>'' + (r.store || ''?'').charAt(0) + ''</span>''; ]]]'
+      title: '[[[ const r = (states[''sensor.grocery_saver_search_results''].attributes.results || [])[2] || {}; return r.name || ''''; ]]]'
+      meta: "[[[\n              const r = (states['sensor.grocery_saver_search_results'].attributes.results || [])[2] || {}; let t = (r.store || '') + (r.unit ? ' · ' + r.unit : '');\n              const v = {great:['mdi:fire','#e8590c'], good:['mdi:check-decagram','#2f9e44'], not_a_deal:['mdi:alert-outline','#e67700']}[r.verdict];\n              if (v) t += '<br><span style=\"color:' + v[1] + '\"><ha-icon icon=\"' + v[0] + '\" style=\"--mdc-icon-size:13px\"></ha-icon> ' + (r.reason || '') + '</span>';\n              else if (r.special) t += '<br><span style=\"color:#e67700\">On special · checking history</span>';\n              return t;\n            ]]]"
+      price: '[[[ const r = (states[''sensor.grocery_saver_search_results''].attributes.results || [])[2] || {}; return ''$'' + Number(r.price || 0).toFixed(2); ]]]'
+      was: '[[[ const r = (states[''sensor.grocery_saver_search_results''].attributes.results || [])[2] || {}; return r.was ? ''$'' + Number(r.was).toFixed(2) : ''''; ]]]'
+      add: <ha-icon icon="mdi:plus-circle"></ha-icon>
+    styles:
+      card:
+      - padding: 12px 14px
+      - border-radius: 14px
+      - border: 1px solid var(--divider-color)
+      - box-shadow: none
+      grid:
+      - grid-template-areas: '"badge title price add" "badge meta was add"'
+      - grid-template-columns: 32px 1fr auto 32px
+      - column-gap: 10px
+      - row-gap: 2px
+      - text-align: left
+      custom_fields:
+        badge:
+        - width: 30px
+        - height: 30px
+        - border-radius: 9px
+        - color: white
+        - font-weight: '700'
+        - display: flex
+        - align-items: center
+        - justify-content: center
+        - align-self: center
+        - background: '[[[ const r = (states[''sensor.grocery_saver_search_results''].attributes.results || [])[2] || {}; return ({Woolworths:''#178841'',Coles:''#e01a22'',Aldi:''#1d4fa3''})[r.store] || ''var(--disabled-color)''; ]]]'
+        title:
+        - font-weight: '500'
+        - font-size: 14px
+        - justify-self: start
+        - white-space: normal
+        - overflow: hidden
+        - display: -webkit-box
+        - -webkit-line-clamp: '2'
+        - -webkit-box-orient: vertical
+        meta:
+        - font-size: 12px
+        - color: var(--secondary-text-color)
+        - justify-self: start
+        - white-space: normal
+        price:
+        - font-weight: '700'
+        - font-size: 16px
+        - justify-self: end
+        was:
+        - font-size: 12px
+        - color: var(--secondary-text-color)
+        - text-decoration: line-through
+        - justify-self: end
+        add:
+        - color: var(--primary-color)
+        - align-self: center
+        - --mdc-icon-size: 26px
+  - type: custom:button-card
+    entity: sensor.grocery_saver_search_results
+    show_icon: false
+    show_name: false
+    show_state: false
+    triggers_update:
+    - sensor.grocery_saver_search_results
     visibility:
     - condition: numeric_state
       entity: sensor.grocery_saver_search_results
       above: 3.5
-  - type: custom:mushroom-template-card
-    entity: sensor.grocery_saver_search_results
-    primary: '{% set r = ((state_attr(''sensor.grocery_saver_search_results'',''results'') or []) + [{}] * 12)[4] %}{{ r.get(''name'') }}'
-    secondary: '{% set r = ((state_attr(''sensor.grocery_saver_search_results'',''results'') or []) + [{}] * 12)[4] %}{{ r.get(''store'') }} · ${{ ''%.2f'' | format(r.get(''price'') | float(0)) }}{% if r.get(''was'') %} (was ${{ ''%.2f'' | format(r.get(''was'') | float(0)) }}){% endif %}{% if r.get(''unit'') %} · {{ r.get(''unit'') }}{% endif %}{% set vd = r.get(''verdict'') %}{% if vd == ''great'' %}
-
-      🔥 {{ r.get(''reason'') }}{% elif vd == ''good'' %}
-
-      ✅ {{ r.get(''reason'') }}{% elif vd == ''not_a_deal'' %}
-
-      ⚠️ {{ r.get(''reason'') }}{% endif %}'
-    icon: mdi:cart-plus
-    icon_color: '{% set r = ((state_attr(''sensor.grocery_saver_search_results'',''results'') or []) + [{}] * 12)[4] %}{{ {''Woolworths'':''green'',''Coles'':''red'',''Aldi'':''blue''}.get(r.get(''store''),''grey'') }}'
-    badge_icon: '{% set r = ((state_attr(''sensor.grocery_saver_search_results'',''results'') or []) + [{}] * 12)[4] %}{{ ''mdi:sale'' if r.get(''special'') }}'
-    badge_color: orange
-    multiline_secondary: true
     tap_action:
       action: perform-action
       perform_action: grocery_saver.add_search_result
       data:
-        index: 5
+        index: 4
+      haptic: success
     hold_action:
       action: perform-action
       perform_action: grocery_saver.add_search_result
       data:
-        index: 5
+        index: 4
         qty: 2
+      haptic: success
+    custom_fields:
+      badge: '[[[ const r = (states[''sensor.grocery_saver_search_results''].attributes.results || [])[3] || {}; return ''<span>'' + (r.store || ''?'').charAt(0) + ''</span>''; ]]]'
+      title: '[[[ const r = (states[''sensor.grocery_saver_search_results''].attributes.results || [])[3] || {}; return r.name || ''''; ]]]'
+      meta: "[[[\n              const r = (states['sensor.grocery_saver_search_results'].attributes.results || [])[3] || {}; let t = (r.store || '') + (r.unit ? ' · ' + r.unit : '');\n              const v = {great:['mdi:fire','#e8590c'], good:['mdi:check-decagram','#2f9e44'], not_a_deal:['mdi:alert-outline','#e67700']}[r.verdict];\n              if (v) t += '<br><span style=\"color:' + v[1] + '\"><ha-icon icon=\"' + v[0] + '\" style=\"--mdc-icon-size:13px\"></ha-icon> ' + (r.reason || '') + '</span>';\n              else if (r.special) t += '<br><span style=\"color:#e67700\">On special · checking history</span>';\n              return t;\n            ]]]"
+      price: '[[[ const r = (states[''sensor.grocery_saver_search_results''].attributes.results || [])[3] || {}; return ''$'' + Number(r.price || 0).toFixed(2); ]]]'
+      was: '[[[ const r = (states[''sensor.grocery_saver_search_results''].attributes.results || [])[3] || {}; return r.was ? ''$'' + Number(r.was).toFixed(2) : ''''; ]]]'
+      add: <ha-icon icon="mdi:plus-circle"></ha-icon>
+    styles:
+      card:
+      - padding: 12px 14px
+      - border-radius: 14px
+      - border: 1px solid var(--divider-color)
+      - box-shadow: none
+      grid:
+      - grid-template-areas: '"badge title price add" "badge meta was add"'
+      - grid-template-columns: 32px 1fr auto 32px
+      - column-gap: 10px
+      - row-gap: 2px
+      - text-align: left
+      custom_fields:
+        badge:
+        - width: 30px
+        - height: 30px
+        - border-radius: 9px
+        - color: white
+        - font-weight: '700'
+        - display: flex
+        - align-items: center
+        - justify-content: center
+        - align-self: center
+        - background: '[[[ const r = (states[''sensor.grocery_saver_search_results''].attributes.results || [])[3] || {}; return ({Woolworths:''#178841'',Coles:''#e01a22'',Aldi:''#1d4fa3''})[r.store] || ''var(--disabled-color)''; ]]]'
+        title:
+        - font-weight: '500'
+        - font-size: 14px
+        - justify-self: start
+        - white-space: normal
+        - overflow: hidden
+        - display: -webkit-box
+        - -webkit-line-clamp: '2'
+        - -webkit-box-orient: vertical
+        meta:
+        - font-size: 12px
+        - color: var(--secondary-text-color)
+        - justify-self: start
+        - white-space: normal
+        price:
+        - font-weight: '700'
+        - font-size: 16px
+        - justify-self: end
+        was:
+        - font-size: 12px
+        - color: var(--secondary-text-color)
+        - text-decoration: line-through
+        - justify-self: end
+        add:
+        - color: var(--primary-color)
+        - align-self: center
+        - --mdc-icon-size: 26px
+  - type: custom:button-card
+    entity: sensor.grocery_saver_search_results
+    show_icon: false
+    show_name: false
+    show_state: false
+    triggers_update:
+    - sensor.grocery_saver_search_results
     visibility:
     - condition: numeric_state
       entity: sensor.grocery_saver_search_results
       above: 4.5
-  - type: custom:mushroom-template-card
-    entity: sensor.grocery_saver_search_results
-    primary: '{% set r = ((state_attr(''sensor.grocery_saver_search_results'',''results'') or []) + [{}] * 12)[5] %}{{ r.get(''name'') }}'
-    secondary: '{% set r = ((state_attr(''sensor.grocery_saver_search_results'',''results'') or []) + [{}] * 12)[5] %}{{ r.get(''store'') }} · ${{ ''%.2f'' | format(r.get(''price'') | float(0)) }}{% if r.get(''was'') %} (was ${{ ''%.2f'' | format(r.get(''was'') | float(0)) }}){% endif %}{% if r.get(''unit'') %} · {{ r.get(''unit'') }}{% endif %}{% set vd = r.get(''verdict'') %}{% if vd == ''great'' %}
-
-      🔥 {{ r.get(''reason'') }}{% elif vd == ''good'' %}
-
-      ✅ {{ r.get(''reason'') }}{% elif vd == ''not_a_deal'' %}
-
-      ⚠️ {{ r.get(''reason'') }}{% endif %}'
-    icon: mdi:cart-plus
-    icon_color: '{% set r = ((state_attr(''sensor.grocery_saver_search_results'',''results'') or []) + [{}] * 12)[5] %}{{ {''Woolworths'':''green'',''Coles'':''red'',''Aldi'':''blue''}.get(r.get(''store''),''grey'') }}'
-    badge_icon: '{% set r = ((state_attr(''sensor.grocery_saver_search_results'',''results'') or []) + [{}] * 12)[5] %}{{ ''mdi:sale'' if r.get(''special'') }}'
-    badge_color: orange
-    multiline_secondary: true
     tap_action:
       action: perform-action
       perform_action: grocery_saver.add_search_result
       data:
-        index: 6
+        index: 5
+      haptic: success
     hold_action:
       action: perform-action
       perform_action: grocery_saver.add_search_result
       data:
-        index: 6
+        index: 5
         qty: 2
+      haptic: success
+    custom_fields:
+      badge: '[[[ const r = (states[''sensor.grocery_saver_search_results''].attributes.results || [])[4] || {}; return ''<span>'' + (r.store || ''?'').charAt(0) + ''</span>''; ]]]'
+      title: '[[[ const r = (states[''sensor.grocery_saver_search_results''].attributes.results || [])[4] || {}; return r.name || ''''; ]]]'
+      meta: "[[[\n              const r = (states['sensor.grocery_saver_search_results'].attributes.results || [])[4] || {}; let t = (r.store || '') + (r.unit ? ' · ' + r.unit : '');\n              const v = {great:['mdi:fire','#e8590c'], good:['mdi:check-decagram','#2f9e44'], not_a_deal:['mdi:alert-outline','#e67700']}[r.verdict];\n              if (v) t += '<br><span style=\"color:' + v[1] + '\"><ha-icon icon=\"' + v[0] + '\" style=\"--mdc-icon-size:13px\"></ha-icon> ' + (r.reason || '') + '</span>';\n              else if (r.special) t += '<br><span style=\"color:#e67700\">On special · checking history</span>';\n              return t;\n            ]]]"
+      price: '[[[ const r = (states[''sensor.grocery_saver_search_results''].attributes.results || [])[4] || {}; return ''$'' + Number(r.price || 0).toFixed(2); ]]]'
+      was: '[[[ const r = (states[''sensor.grocery_saver_search_results''].attributes.results || [])[4] || {}; return r.was ? ''$'' + Number(r.was).toFixed(2) : ''''; ]]]'
+      add: <ha-icon icon="mdi:plus-circle"></ha-icon>
+    styles:
+      card:
+      - padding: 12px 14px
+      - border-radius: 14px
+      - border: 1px solid var(--divider-color)
+      - box-shadow: none
+      grid:
+      - grid-template-areas: '"badge title price add" "badge meta was add"'
+      - grid-template-columns: 32px 1fr auto 32px
+      - column-gap: 10px
+      - row-gap: 2px
+      - text-align: left
+      custom_fields:
+        badge:
+        - width: 30px
+        - height: 30px
+        - border-radius: 9px
+        - color: white
+        - font-weight: '700'
+        - display: flex
+        - align-items: center
+        - justify-content: center
+        - align-self: center
+        - background: '[[[ const r = (states[''sensor.grocery_saver_search_results''].attributes.results || [])[4] || {}; return ({Woolworths:''#178841'',Coles:''#e01a22'',Aldi:''#1d4fa3''})[r.store] || ''var(--disabled-color)''; ]]]'
+        title:
+        - font-weight: '500'
+        - font-size: 14px
+        - justify-self: start
+        - white-space: normal
+        - overflow: hidden
+        - display: -webkit-box
+        - -webkit-line-clamp: '2'
+        - -webkit-box-orient: vertical
+        meta:
+        - font-size: 12px
+        - color: var(--secondary-text-color)
+        - justify-self: start
+        - white-space: normal
+        price:
+        - font-weight: '700'
+        - font-size: 16px
+        - justify-self: end
+        was:
+        - font-size: 12px
+        - color: var(--secondary-text-color)
+        - text-decoration: line-through
+        - justify-self: end
+        add:
+        - color: var(--primary-color)
+        - align-self: center
+        - --mdc-icon-size: 26px
+  - type: custom:button-card
+    entity: sensor.grocery_saver_search_results
+    show_icon: false
+    show_name: false
+    show_state: false
+    triggers_update:
+    - sensor.grocery_saver_search_results
     visibility:
     - condition: numeric_state
       entity: sensor.grocery_saver_search_results
       above: 5.5
-  - type: custom:mushroom-template-card
-    entity: sensor.grocery_saver_search_results
-    primary: '{% set r = ((state_attr(''sensor.grocery_saver_search_results'',''results'') or []) + [{}] * 12)[6] %}{{ r.get(''name'') }}'
-    secondary: '{% set r = ((state_attr(''sensor.grocery_saver_search_results'',''results'') or []) + [{}] * 12)[6] %}{{ r.get(''store'') }} · ${{ ''%.2f'' | format(r.get(''price'') | float(0)) }}{% if r.get(''was'') %} (was ${{ ''%.2f'' | format(r.get(''was'') | float(0)) }}){% endif %}{% if r.get(''unit'') %} · {{ r.get(''unit'') }}{% endif %}{% set vd = r.get(''verdict'') %}{% if vd == ''great'' %}
-
-      🔥 {{ r.get(''reason'') }}{% elif vd == ''good'' %}
-
-      ✅ {{ r.get(''reason'') }}{% elif vd == ''not_a_deal'' %}
-
-      ⚠️ {{ r.get(''reason'') }}{% endif %}'
-    icon: mdi:cart-plus
-    icon_color: '{% set r = ((state_attr(''sensor.grocery_saver_search_results'',''results'') or []) + [{}] * 12)[6] %}{{ {''Woolworths'':''green'',''Coles'':''red'',''Aldi'':''blue''}.get(r.get(''store''),''grey'') }}'
-    badge_icon: '{% set r = ((state_attr(''sensor.grocery_saver_search_results'',''results'') or []) + [{}] * 12)[6] %}{{ ''mdi:sale'' if r.get(''special'') }}'
-    badge_color: orange
-    multiline_secondary: true
     tap_action:
       action: perform-action
       perform_action: grocery_saver.add_search_result
       data:
-        index: 7
+        index: 6
+      haptic: success
     hold_action:
       action: perform-action
       perform_action: grocery_saver.add_search_result
       data:
-        index: 7
+        index: 6
         qty: 2
+      haptic: success
+    custom_fields:
+      badge: '[[[ const r = (states[''sensor.grocery_saver_search_results''].attributes.results || [])[5] || {}; return ''<span>'' + (r.store || ''?'').charAt(0) + ''</span>''; ]]]'
+      title: '[[[ const r = (states[''sensor.grocery_saver_search_results''].attributes.results || [])[5] || {}; return r.name || ''''; ]]]'
+      meta: "[[[\n              const r = (states['sensor.grocery_saver_search_results'].attributes.results || [])[5] || {}; let t = (r.store || '') + (r.unit ? ' · ' + r.unit : '');\n              const v = {great:['mdi:fire','#e8590c'], good:['mdi:check-decagram','#2f9e44'], not_a_deal:['mdi:alert-outline','#e67700']}[r.verdict];\n              if (v) t += '<br><span style=\"color:' + v[1] + '\"><ha-icon icon=\"' + v[0] + '\" style=\"--mdc-icon-size:13px\"></ha-icon> ' + (r.reason || '') + '</span>';\n              else if (r.special) t += '<br><span style=\"color:#e67700\">On special · checking history</span>';\n              return t;\n            ]]]"
+      price: '[[[ const r = (states[''sensor.grocery_saver_search_results''].attributes.results || [])[5] || {}; return ''$'' + Number(r.price || 0).toFixed(2); ]]]'
+      was: '[[[ const r = (states[''sensor.grocery_saver_search_results''].attributes.results || [])[5] || {}; return r.was ? ''$'' + Number(r.was).toFixed(2) : ''''; ]]]'
+      add: <ha-icon icon="mdi:plus-circle"></ha-icon>
+    styles:
+      card:
+      - padding: 12px 14px
+      - border-radius: 14px
+      - border: 1px solid var(--divider-color)
+      - box-shadow: none
+      grid:
+      - grid-template-areas: '"badge title price add" "badge meta was add"'
+      - grid-template-columns: 32px 1fr auto 32px
+      - column-gap: 10px
+      - row-gap: 2px
+      - text-align: left
+      custom_fields:
+        badge:
+        - width: 30px
+        - height: 30px
+        - border-radius: 9px
+        - color: white
+        - font-weight: '700'
+        - display: flex
+        - align-items: center
+        - justify-content: center
+        - align-self: center
+        - background: '[[[ const r = (states[''sensor.grocery_saver_search_results''].attributes.results || [])[5] || {}; return ({Woolworths:''#178841'',Coles:''#e01a22'',Aldi:''#1d4fa3''})[r.store] || ''var(--disabled-color)''; ]]]'
+        title:
+        - font-weight: '500'
+        - font-size: 14px
+        - justify-self: start
+        - white-space: normal
+        - overflow: hidden
+        - display: -webkit-box
+        - -webkit-line-clamp: '2'
+        - -webkit-box-orient: vertical
+        meta:
+        - font-size: 12px
+        - color: var(--secondary-text-color)
+        - justify-self: start
+        - white-space: normal
+        price:
+        - font-weight: '700'
+        - font-size: 16px
+        - justify-self: end
+        was:
+        - font-size: 12px
+        - color: var(--secondary-text-color)
+        - text-decoration: line-through
+        - justify-self: end
+        add:
+        - color: var(--primary-color)
+        - align-self: center
+        - --mdc-icon-size: 26px
+  - type: custom:button-card
+    entity: sensor.grocery_saver_search_results
+    show_icon: false
+    show_name: false
+    show_state: false
+    triggers_update:
+    - sensor.grocery_saver_search_results
     visibility:
     - condition: numeric_state
       entity: sensor.grocery_saver_search_results
       above: 6.5
-  - type: custom:mushroom-template-card
-    entity: sensor.grocery_saver_search_results
-    primary: '{% set r = ((state_attr(''sensor.grocery_saver_search_results'',''results'') or []) + [{}] * 12)[7] %}{{ r.get(''name'') }}'
-    secondary: '{% set r = ((state_attr(''sensor.grocery_saver_search_results'',''results'') or []) + [{}] * 12)[7] %}{{ r.get(''store'') }} · ${{ ''%.2f'' | format(r.get(''price'') | float(0)) }}{% if r.get(''was'') %} (was ${{ ''%.2f'' | format(r.get(''was'') | float(0)) }}){% endif %}{% if r.get(''unit'') %} · {{ r.get(''unit'') }}{% endif %}{% set vd = r.get(''verdict'') %}{% if vd == ''great'' %}
-
-      🔥 {{ r.get(''reason'') }}{% elif vd == ''good'' %}
-
-      ✅ {{ r.get(''reason'') }}{% elif vd == ''not_a_deal'' %}
-
-      ⚠️ {{ r.get(''reason'') }}{% endif %}'
-    icon: mdi:cart-plus
-    icon_color: '{% set r = ((state_attr(''sensor.grocery_saver_search_results'',''results'') or []) + [{}] * 12)[7] %}{{ {''Woolworths'':''green'',''Coles'':''red'',''Aldi'':''blue''}.get(r.get(''store''),''grey'') }}'
-    badge_icon: '{% set r = ((state_attr(''sensor.grocery_saver_search_results'',''results'') or []) + [{}] * 12)[7] %}{{ ''mdi:sale'' if r.get(''special'') }}'
-    badge_color: orange
-    multiline_secondary: true
     tap_action:
       action: perform-action
       perform_action: grocery_saver.add_search_result
       data:
-        index: 8
+        index: 7
+      haptic: success
     hold_action:
       action: perform-action
       perform_action: grocery_saver.add_search_result
       data:
-        index: 8
+        index: 7
         qty: 2
+      haptic: success
+    custom_fields:
+      badge: '[[[ const r = (states[''sensor.grocery_saver_search_results''].attributes.results || [])[6] || {}; return ''<span>'' + (r.store || ''?'').charAt(0) + ''</span>''; ]]]'
+      title: '[[[ const r = (states[''sensor.grocery_saver_search_results''].attributes.results || [])[6] || {}; return r.name || ''''; ]]]'
+      meta: "[[[\n              const r = (states['sensor.grocery_saver_search_results'].attributes.results || [])[6] || {}; let t = (r.store || '') + (r.unit ? ' · ' + r.unit : '');\n              const v = {great:['mdi:fire','#e8590c'], good:['mdi:check-decagram','#2f9e44'], not_a_deal:['mdi:alert-outline','#e67700']}[r.verdict];\n              if (v) t += '<br><span style=\"color:' + v[1] + '\"><ha-icon icon=\"' + v[0] + '\" style=\"--mdc-icon-size:13px\"></ha-icon> ' + (r.reason || '') + '</span>';\n              else if (r.special) t += '<br><span style=\"color:#e67700\">On special · checking history</span>';\n              return t;\n            ]]]"
+      price: '[[[ const r = (states[''sensor.grocery_saver_search_results''].attributes.results || [])[6] || {}; return ''$'' + Number(r.price || 0).toFixed(2); ]]]'
+      was: '[[[ const r = (states[''sensor.grocery_saver_search_results''].attributes.results || [])[6] || {}; return r.was ? ''$'' + Number(r.was).toFixed(2) : ''''; ]]]'
+      add: <ha-icon icon="mdi:plus-circle"></ha-icon>
+    styles:
+      card:
+      - padding: 12px 14px
+      - border-radius: 14px
+      - border: 1px solid var(--divider-color)
+      - box-shadow: none
+      grid:
+      - grid-template-areas: '"badge title price add" "badge meta was add"'
+      - grid-template-columns: 32px 1fr auto 32px
+      - column-gap: 10px
+      - row-gap: 2px
+      - text-align: left
+      custom_fields:
+        badge:
+        - width: 30px
+        - height: 30px
+        - border-radius: 9px
+        - color: white
+        - font-weight: '700'
+        - display: flex
+        - align-items: center
+        - justify-content: center
+        - align-self: center
+        - background: '[[[ const r = (states[''sensor.grocery_saver_search_results''].attributes.results || [])[6] || {}; return ({Woolworths:''#178841'',Coles:''#e01a22'',Aldi:''#1d4fa3''})[r.store] || ''var(--disabled-color)''; ]]]'
+        title:
+        - font-weight: '500'
+        - font-size: 14px
+        - justify-self: start
+        - white-space: normal
+        - overflow: hidden
+        - display: -webkit-box
+        - -webkit-line-clamp: '2'
+        - -webkit-box-orient: vertical
+        meta:
+        - font-size: 12px
+        - color: var(--secondary-text-color)
+        - justify-self: start
+        - white-space: normal
+        price:
+        - font-weight: '700'
+        - font-size: 16px
+        - justify-self: end
+        was:
+        - font-size: 12px
+        - color: var(--secondary-text-color)
+        - text-decoration: line-through
+        - justify-self: end
+        add:
+        - color: var(--primary-color)
+        - align-self: center
+        - --mdc-icon-size: 26px
+  - type: custom:button-card
+    entity: sensor.grocery_saver_search_results
+    show_icon: false
+    show_name: false
+    show_state: false
+    triggers_update:
+    - sensor.grocery_saver_search_results
     visibility:
     - condition: numeric_state
       entity: sensor.grocery_saver_search_results
       above: 7.5
-  - type: custom:mushroom-template-card
-    entity: sensor.grocery_saver_search_results
-    primary: '{% set r = ((state_attr(''sensor.grocery_saver_search_results'',''results'') or []) + [{}] * 12)[8] %}{{ r.get(''name'') }}'
-    secondary: '{% set r = ((state_attr(''sensor.grocery_saver_search_results'',''results'') or []) + [{}] * 12)[8] %}{{ r.get(''store'') }} · ${{ ''%.2f'' | format(r.get(''price'') | float(0)) }}{% if r.get(''was'') %} (was ${{ ''%.2f'' | format(r.get(''was'') | float(0)) }}){% endif %}{% if r.get(''unit'') %} · {{ r.get(''unit'') }}{% endif %}{% set vd = r.get(''verdict'') %}{% if vd == ''great'' %}
-
-      🔥 {{ r.get(''reason'') }}{% elif vd == ''good'' %}
-
-      ✅ {{ r.get(''reason'') }}{% elif vd == ''not_a_deal'' %}
-
-      ⚠️ {{ r.get(''reason'') }}{% endif %}'
-    icon: mdi:cart-plus
-    icon_color: '{% set r = ((state_attr(''sensor.grocery_saver_search_results'',''results'') or []) + [{}] * 12)[8] %}{{ {''Woolworths'':''green'',''Coles'':''red'',''Aldi'':''blue''}.get(r.get(''store''),''grey'') }}'
-    badge_icon: '{% set r = ((state_attr(''sensor.grocery_saver_search_results'',''results'') or []) + [{}] * 12)[8] %}{{ ''mdi:sale'' if r.get(''special'') }}'
-    badge_color: orange
-    multiline_secondary: true
     tap_action:
       action: perform-action
       perform_action: grocery_saver.add_search_result
       data:
-        index: 9
+        index: 8
+      haptic: success
     hold_action:
       action: perform-action
       perform_action: grocery_saver.add_search_result
       data:
-        index: 9
+        index: 8
         qty: 2
+      haptic: success
+    custom_fields:
+      badge: '[[[ const r = (states[''sensor.grocery_saver_search_results''].attributes.results || [])[7] || {}; return ''<span>'' + (r.store || ''?'').charAt(0) + ''</span>''; ]]]'
+      title: '[[[ const r = (states[''sensor.grocery_saver_search_results''].attributes.results || [])[7] || {}; return r.name || ''''; ]]]'
+      meta: "[[[\n              const r = (states['sensor.grocery_saver_search_results'].attributes.results || [])[7] || {}; let t = (r.store || '') + (r.unit ? ' · ' + r.unit : '');\n              const v = {great:['mdi:fire','#e8590c'], good:['mdi:check-decagram','#2f9e44'], not_a_deal:['mdi:alert-outline','#e67700']}[r.verdict];\n              if (v) t += '<br><span style=\"color:' + v[1] + '\"><ha-icon icon=\"' + v[0] + '\" style=\"--mdc-icon-size:13px\"></ha-icon> ' + (r.reason || '') + '</span>';\n              else if (r.special) t += '<br><span style=\"color:#e67700\">On special · checking history</span>';\n              return t;\n            ]]]"
+      price: '[[[ const r = (states[''sensor.grocery_saver_search_results''].attributes.results || [])[7] || {}; return ''$'' + Number(r.price || 0).toFixed(2); ]]]'
+      was: '[[[ const r = (states[''sensor.grocery_saver_search_results''].attributes.results || [])[7] || {}; return r.was ? ''$'' + Number(r.was).toFixed(2) : ''''; ]]]'
+      add: <ha-icon icon="mdi:plus-circle"></ha-icon>
+    styles:
+      card:
+      - padding: 12px 14px
+      - border-radius: 14px
+      - border: 1px solid var(--divider-color)
+      - box-shadow: none
+      grid:
+      - grid-template-areas: '"badge title price add" "badge meta was add"'
+      - grid-template-columns: 32px 1fr auto 32px
+      - column-gap: 10px
+      - row-gap: 2px
+      - text-align: left
+      custom_fields:
+        badge:
+        - width: 30px
+        - height: 30px
+        - border-radius: 9px
+        - color: white
+        - font-weight: '700'
+        - display: flex
+        - align-items: center
+        - justify-content: center
+        - align-self: center
+        - background: '[[[ const r = (states[''sensor.grocery_saver_search_results''].attributes.results || [])[7] || {}; return ({Woolworths:''#178841'',Coles:''#e01a22'',Aldi:''#1d4fa3''})[r.store] || ''var(--disabled-color)''; ]]]'
+        title:
+        - font-weight: '500'
+        - font-size: 14px
+        - justify-self: start
+        - white-space: normal
+        - overflow: hidden
+        - display: -webkit-box
+        - -webkit-line-clamp: '2'
+        - -webkit-box-orient: vertical
+        meta:
+        - font-size: 12px
+        - color: var(--secondary-text-color)
+        - justify-self: start
+        - white-space: normal
+        price:
+        - font-weight: '700'
+        - font-size: 16px
+        - justify-self: end
+        was:
+        - font-size: 12px
+        - color: var(--secondary-text-color)
+        - text-decoration: line-through
+        - justify-self: end
+        add:
+        - color: var(--primary-color)
+        - align-self: center
+        - --mdc-icon-size: 26px
+  - type: custom:button-card
+    entity: sensor.grocery_saver_search_results
+    show_icon: false
+    show_name: false
+    show_state: false
+    triggers_update:
+    - sensor.grocery_saver_search_results
     visibility:
     - condition: numeric_state
       entity: sensor.grocery_saver_search_results
       above: 8.5
-  - type: custom:mushroom-template-card
-    entity: sensor.grocery_saver_search_results
-    primary: '{% set r = ((state_attr(''sensor.grocery_saver_search_results'',''results'') or []) + [{}] * 12)[9] %}{{ r.get(''name'') }}'
-    secondary: '{% set r = ((state_attr(''sensor.grocery_saver_search_results'',''results'') or []) + [{}] * 12)[9] %}{{ r.get(''store'') }} · ${{ ''%.2f'' | format(r.get(''price'') | float(0)) }}{% if r.get(''was'') %} (was ${{ ''%.2f'' | format(r.get(''was'') | float(0)) }}){% endif %}{% if r.get(''unit'') %} · {{ r.get(''unit'') }}{% endif %}{% set vd = r.get(''verdict'') %}{% if vd == ''great'' %}
-
-      🔥 {{ r.get(''reason'') }}{% elif vd == ''good'' %}
-
-      ✅ {{ r.get(''reason'') }}{% elif vd == ''not_a_deal'' %}
-
-      ⚠️ {{ r.get(''reason'') }}{% endif %}'
-    icon: mdi:cart-plus
-    icon_color: '{% set r = ((state_attr(''sensor.grocery_saver_search_results'',''results'') or []) + [{}] * 12)[9] %}{{ {''Woolworths'':''green'',''Coles'':''red'',''Aldi'':''blue''}.get(r.get(''store''),''grey'') }}'
-    badge_icon: '{% set r = ((state_attr(''sensor.grocery_saver_search_results'',''results'') or []) + [{}] * 12)[9] %}{{ ''mdi:sale'' if r.get(''special'') }}'
-    badge_color: orange
-    multiline_secondary: true
     tap_action:
       action: perform-action
       perform_action: grocery_saver.add_search_result
       data:
-        index: 10
+        index: 9
+      haptic: success
     hold_action:
       action: perform-action
       perform_action: grocery_saver.add_search_result
       data:
-        index: 10
+        index: 9
         qty: 2
+      haptic: success
+    custom_fields:
+      badge: '[[[ const r = (states[''sensor.grocery_saver_search_results''].attributes.results || [])[8] || {}; return ''<span>'' + (r.store || ''?'').charAt(0) + ''</span>''; ]]]'
+      title: '[[[ const r = (states[''sensor.grocery_saver_search_results''].attributes.results || [])[8] || {}; return r.name || ''''; ]]]'
+      meta: "[[[\n              const r = (states['sensor.grocery_saver_search_results'].attributes.results || [])[8] || {}; let t = (r.store || '') + (r.unit ? ' · ' + r.unit : '');\n              const v = {great:['mdi:fire','#e8590c'], good:['mdi:check-decagram','#2f9e44'], not_a_deal:['mdi:alert-outline','#e67700']}[r.verdict];\n              if (v) t += '<br><span style=\"color:' + v[1] + '\"><ha-icon icon=\"' + v[0] + '\" style=\"--mdc-icon-size:13px\"></ha-icon> ' + (r.reason || '') + '</span>';\n              else if (r.special) t += '<br><span style=\"color:#e67700\">On special · checking history</span>';\n              return t;\n            ]]]"
+      price: '[[[ const r = (states[''sensor.grocery_saver_search_results''].attributes.results || [])[8] || {}; return ''$'' + Number(r.price || 0).toFixed(2); ]]]'
+      was: '[[[ const r = (states[''sensor.grocery_saver_search_results''].attributes.results || [])[8] || {}; return r.was ? ''$'' + Number(r.was).toFixed(2) : ''''; ]]]'
+      add: <ha-icon icon="mdi:plus-circle"></ha-icon>
+    styles:
+      card:
+      - padding: 12px 14px
+      - border-radius: 14px
+      - border: 1px solid var(--divider-color)
+      - box-shadow: none
+      grid:
+      - grid-template-areas: '"badge title price add" "badge meta was add"'
+      - grid-template-columns: 32px 1fr auto 32px
+      - column-gap: 10px
+      - row-gap: 2px
+      - text-align: left
+      custom_fields:
+        badge:
+        - width: 30px
+        - height: 30px
+        - border-radius: 9px
+        - color: white
+        - font-weight: '700'
+        - display: flex
+        - align-items: center
+        - justify-content: center
+        - align-self: center
+        - background: '[[[ const r = (states[''sensor.grocery_saver_search_results''].attributes.results || [])[8] || {}; return ({Woolworths:''#178841'',Coles:''#e01a22'',Aldi:''#1d4fa3''})[r.store] || ''var(--disabled-color)''; ]]]'
+        title:
+        - font-weight: '500'
+        - font-size: 14px
+        - justify-self: start
+        - white-space: normal
+        - overflow: hidden
+        - display: -webkit-box
+        - -webkit-line-clamp: '2'
+        - -webkit-box-orient: vertical
+        meta:
+        - font-size: 12px
+        - color: var(--secondary-text-color)
+        - justify-self: start
+        - white-space: normal
+        price:
+        - font-weight: '700'
+        - font-size: 16px
+        - justify-self: end
+        was:
+        - font-size: 12px
+        - color: var(--secondary-text-color)
+        - text-decoration: line-through
+        - justify-self: end
+        add:
+        - color: var(--primary-color)
+        - align-self: center
+        - --mdc-icon-size: 26px
+  - type: custom:button-card
+    entity: sensor.grocery_saver_search_results
+    show_icon: false
+    show_name: false
+    show_state: false
+    triggers_update:
+    - sensor.grocery_saver_search_results
     visibility:
     - condition: numeric_state
       entity: sensor.grocery_saver_search_results
       above: 9.5
-  - type: custom:mushroom-template-card
-    entity: sensor.grocery_saver_search_results
-    primary: '{% set r = ((state_attr(''sensor.grocery_saver_search_results'',''results'') or []) + [{}] * 12)[10] %}{{ r.get(''name'') }}'
-    secondary: '{% set r = ((state_attr(''sensor.grocery_saver_search_results'',''results'') or []) + [{}] * 12)[10] %}{{ r.get(''store'') }} · ${{ ''%.2f'' | format(r.get(''price'') | float(0)) }}{% if r.get(''was'') %} (was ${{ ''%.2f'' | format(r.get(''was'') | float(0)) }}){% endif %}{% if r.get(''unit'') %} · {{ r.get(''unit'') }}{% endif %}{% set vd = r.get(''verdict'') %}{% if vd == ''great'' %}
-
-      🔥 {{ r.get(''reason'') }}{% elif vd == ''good'' %}
-
-      ✅ {{ r.get(''reason'') }}{% elif vd == ''not_a_deal'' %}
-
-      ⚠️ {{ r.get(''reason'') }}{% endif %}'
-    icon: mdi:cart-plus
-    icon_color: '{% set r = ((state_attr(''sensor.grocery_saver_search_results'',''results'') or []) + [{}] * 12)[10] %}{{ {''Woolworths'':''green'',''Coles'':''red'',''Aldi'':''blue''}.get(r.get(''store''),''grey'') }}'
-    badge_icon: '{% set r = ((state_attr(''sensor.grocery_saver_search_results'',''results'') or []) + [{}] * 12)[10] %}{{ ''mdi:sale'' if r.get(''special'') }}'
-    badge_color: orange
-    multiline_secondary: true
     tap_action:
       action: perform-action
       perform_action: grocery_saver.add_search_result
       data:
-        index: 11
+        index: 10
+      haptic: success
     hold_action:
       action: perform-action
       perform_action: grocery_saver.add_search_result
       data:
-        index: 11
+        index: 10
         qty: 2
+      haptic: success
+    custom_fields:
+      badge: '[[[ const r = (states[''sensor.grocery_saver_search_results''].attributes.results || [])[9] || {}; return ''<span>'' + (r.store || ''?'').charAt(0) + ''</span>''; ]]]'
+      title: '[[[ const r = (states[''sensor.grocery_saver_search_results''].attributes.results || [])[9] || {}; return r.name || ''''; ]]]'
+      meta: "[[[\n              const r = (states['sensor.grocery_saver_search_results'].attributes.results || [])[9] || {}; let t = (r.store || '') + (r.unit ? ' · ' + r.unit : '');\n              const v = {great:['mdi:fire','#e8590c'], good:['mdi:check-decagram','#2f9e44'], not_a_deal:['mdi:alert-outline','#e67700']}[r.verdict];\n              if (v) t += '<br><span style=\"color:' + v[1] + '\"><ha-icon icon=\"' + v[0] + '\" style=\"--mdc-icon-size:13px\"></ha-icon> ' + (r.reason || '') + '</span>';\n              else if (r.special) t += '<br><span style=\"color:#e67700\">On special · checking history</span>';\n              return t;\n            ]]]"
+      price: '[[[ const r = (states[''sensor.grocery_saver_search_results''].attributes.results || [])[9] || {}; return ''$'' + Number(r.price || 0).toFixed(2); ]]]'
+      was: '[[[ const r = (states[''sensor.grocery_saver_search_results''].attributes.results || [])[9] || {}; return r.was ? ''$'' + Number(r.was).toFixed(2) : ''''; ]]]'
+      add: <ha-icon icon="mdi:plus-circle"></ha-icon>
+    styles:
+      card:
+      - padding: 12px 14px
+      - border-radius: 14px
+      - border: 1px solid var(--divider-color)
+      - box-shadow: none
+      grid:
+      - grid-template-areas: '"badge title price add" "badge meta was add"'
+      - grid-template-columns: 32px 1fr auto 32px
+      - column-gap: 10px
+      - row-gap: 2px
+      - text-align: left
+      custom_fields:
+        badge:
+        - width: 30px
+        - height: 30px
+        - border-radius: 9px
+        - color: white
+        - font-weight: '700'
+        - display: flex
+        - align-items: center
+        - justify-content: center
+        - align-self: center
+        - background: '[[[ const r = (states[''sensor.grocery_saver_search_results''].attributes.results || [])[9] || {}; return ({Woolworths:''#178841'',Coles:''#e01a22'',Aldi:''#1d4fa3''})[r.store] || ''var(--disabled-color)''; ]]]'
+        title:
+        - font-weight: '500'
+        - font-size: 14px
+        - justify-self: start
+        - white-space: normal
+        - overflow: hidden
+        - display: -webkit-box
+        - -webkit-line-clamp: '2'
+        - -webkit-box-orient: vertical
+        meta:
+        - font-size: 12px
+        - color: var(--secondary-text-color)
+        - justify-self: start
+        - white-space: normal
+        price:
+        - font-weight: '700'
+        - font-size: 16px
+        - justify-self: end
+        was:
+        - font-size: 12px
+        - color: var(--secondary-text-color)
+        - text-decoration: line-through
+        - justify-self: end
+        add:
+        - color: var(--primary-color)
+        - align-self: center
+        - --mdc-icon-size: 26px
+  - type: custom:button-card
+    entity: sensor.grocery_saver_search_results
+    show_icon: false
+    show_name: false
+    show_state: false
+    triggers_update:
+    - sensor.grocery_saver_search_results
     visibility:
     - condition: numeric_state
       entity: sensor.grocery_saver_search_results
       above: 10.5
-  - type: custom:mushroom-template-card
+    tap_action:
+      action: perform-action
+      perform_action: grocery_saver.add_search_result
+      data:
+        index: 11
+      haptic: success
+    hold_action:
+      action: perform-action
+      perform_action: grocery_saver.add_search_result
+      data:
+        index: 11
+        qty: 2
+      haptic: success
+    custom_fields:
+      badge: '[[[ const r = (states[''sensor.grocery_saver_search_results''].attributes.results || [])[10] || {}; return ''<span>'' + (r.store || ''?'').charAt(0) + ''</span>''; ]]]'
+      title: '[[[ const r = (states[''sensor.grocery_saver_search_results''].attributes.results || [])[10] || {}; return r.name || ''''; ]]]'
+      meta: "[[[\n              const r = (states['sensor.grocery_saver_search_results'].attributes.results || [])[10] || {}; let t = (r.store || '') + (r.unit ? ' · ' + r.unit : '');\n              const v = {great:['mdi:fire','#e8590c'], good:['mdi:check-decagram','#2f9e44'], not_a_deal:['mdi:alert-outline','#e67700']}[r.verdict];\n              if (v) t += '<br><span style=\"color:' + v[1] + '\"><ha-icon icon=\"' + v[0] + '\" style=\"--mdc-icon-size:13px\"></ha-icon> ' + (r.reason || '') + '</span>';\n              else if (r.special) t += '<br><span style=\"color:#e67700\">On special · checking history</span>';\n              return t;\n            ]]]"
+      price: '[[[ const r = (states[''sensor.grocery_saver_search_results''].attributes.results || [])[10] || {}; return ''$'' + Number(r.price || 0).toFixed(2); ]]]'
+      was: '[[[ const r = (states[''sensor.grocery_saver_search_results''].attributes.results || [])[10] || {}; return r.was ? ''$'' + Number(r.was).toFixed(2) : ''''; ]]]'
+      add: <ha-icon icon="mdi:plus-circle"></ha-icon>
+    styles:
+      card:
+      - padding: 12px 14px
+      - border-radius: 14px
+      - border: 1px solid var(--divider-color)
+      - box-shadow: none
+      grid:
+      - grid-template-areas: '"badge title price add" "badge meta was add"'
+      - grid-template-columns: 32px 1fr auto 32px
+      - column-gap: 10px
+      - row-gap: 2px
+      - text-align: left
+      custom_fields:
+        badge:
+        - width: 30px
+        - height: 30px
+        - border-radius: 9px
+        - color: white
+        - font-weight: '700'
+        - display: flex
+        - align-items: center
+        - justify-content: center
+        - align-self: center
+        - background: '[[[ const r = (states[''sensor.grocery_saver_search_results''].attributes.results || [])[10] || {}; return ({Woolworths:''#178841'',Coles:''#e01a22'',Aldi:''#1d4fa3''})[r.store] || ''var(--disabled-color)''; ]]]'
+        title:
+        - font-weight: '500'
+        - font-size: 14px
+        - justify-self: start
+        - white-space: normal
+        - overflow: hidden
+        - display: -webkit-box
+        - -webkit-line-clamp: '2'
+        - -webkit-box-orient: vertical
+        meta:
+        - font-size: 12px
+        - color: var(--secondary-text-color)
+        - justify-self: start
+        - white-space: normal
+        price:
+        - font-weight: '700'
+        - font-size: 16px
+        - justify-self: end
+        was:
+        - font-size: 12px
+        - color: var(--secondary-text-color)
+        - text-decoration: line-through
+        - justify-self: end
+        add:
+        - color: var(--primary-color)
+        - align-self: center
+        - --mdc-icon-size: 26px
+  - type: custom:button-card
     entity: sensor.grocery_saver_search_results
-    primary: '{% set r = ((state_attr(''sensor.grocery_saver_search_results'',''results'') or []) + [{}] * 12)[11] %}{{ r.get(''name'') }}'
-    secondary: '{% set r = ((state_attr(''sensor.grocery_saver_search_results'',''results'') or []) + [{}] * 12)[11] %}{{ r.get(''store'') }} · ${{ ''%.2f'' | format(r.get(''price'') | float(0)) }}{% if r.get(''was'') %} (was ${{ ''%.2f'' | format(r.get(''was'') | float(0)) }}){% endif %}{% if r.get(''unit'') %} · {{ r.get(''unit'') }}{% endif %}{% set vd = r.get(''verdict'') %}{% if vd == ''great'' %}
-
-      🔥 {{ r.get(''reason'') }}{% elif vd == ''good'' %}
-
-      ✅ {{ r.get(''reason'') }}{% elif vd == ''not_a_deal'' %}
-
-      ⚠️ {{ r.get(''reason'') }}{% endif %}'
-    icon: mdi:cart-plus
-    icon_color: '{% set r = ((state_attr(''sensor.grocery_saver_search_results'',''results'') or []) + [{}] * 12)[11] %}{{ {''Woolworths'':''green'',''Coles'':''red'',''Aldi'':''blue''}.get(r.get(''store''),''grey'') }}'
-    badge_icon: '{% set r = ((state_attr(''sensor.grocery_saver_search_results'',''results'') or []) + [{}] * 12)[11] %}{{ ''mdi:sale'' if r.get(''special'') }}'
-    badge_color: orange
-    multiline_secondary: true
+    show_icon: false
+    show_name: false
+    show_state: false
+    triggers_update:
+    - sensor.grocery_saver_search_results
+    visibility:
+    - condition: numeric_state
+      entity: sensor.grocery_saver_search_results
+      above: 11.5
     tap_action:
       action: perform-action
       perform_action: grocery_saver.add_search_result
       data:
         index: 12
+      haptic: success
     hold_action:
       action: perform-action
       perform_action: grocery_saver.add_search_result
       data:
         index: 12
         qty: 2
-    visibility:
-    - condition: numeric_state
-      entity: sensor.grocery_saver_search_results
-      above: 11.5
+      haptic: success
+    custom_fields:
+      badge: '[[[ const r = (states[''sensor.grocery_saver_search_results''].attributes.results || [])[11] || {}; return ''<span>'' + (r.store || ''?'').charAt(0) + ''</span>''; ]]]'
+      title: '[[[ const r = (states[''sensor.grocery_saver_search_results''].attributes.results || [])[11] || {}; return r.name || ''''; ]]]'
+      meta: "[[[\n              const r = (states['sensor.grocery_saver_search_results'].attributes.results || [])[11] || {}; let t = (r.store || '') + (r.unit ? ' · ' + r.unit : '');\n              const v = {great:['mdi:fire','#e8590c'], good:['mdi:check-decagram','#2f9e44'], not_a_deal:['mdi:alert-outline','#e67700']}[r.verdict];\n              if (v) t += '<br><span style=\"color:' + v[1] + '\"><ha-icon icon=\"' + v[0] + '\" style=\"--mdc-icon-size:13px\"></ha-icon> ' + (r.reason || '') + '</span>';\n              else if (r.special) t += '<br><span style=\"color:#e67700\">On special · checking history</span>';\n              return t;\n            ]]]"
+      price: '[[[ const r = (states[''sensor.grocery_saver_search_results''].attributes.results || [])[11] || {}; return ''$'' + Number(r.price || 0).toFixed(2); ]]]'
+      was: '[[[ const r = (states[''sensor.grocery_saver_search_results''].attributes.results || [])[11] || {}; return r.was ? ''$'' + Number(r.was).toFixed(2) : ''''; ]]]'
+      add: <ha-icon icon="mdi:plus-circle"></ha-icon>
+    styles:
+      card:
+      - padding: 12px 14px
+      - border-radius: 14px
+      - border: 1px solid var(--divider-color)
+      - box-shadow: none
+      grid:
+      - grid-template-areas: '"badge title price add" "badge meta was add"'
+      - grid-template-columns: 32px 1fr auto 32px
+      - column-gap: 10px
+      - row-gap: 2px
+      - text-align: left
+      custom_fields:
+        badge:
+        - width: 30px
+        - height: 30px
+        - border-radius: 9px
+        - color: white
+        - font-weight: '700'
+        - display: flex
+        - align-items: center
+        - justify-content: center
+        - align-self: center
+        - background: '[[[ const r = (states[''sensor.grocery_saver_search_results''].attributes.results || [])[11] || {}; return ({Woolworths:''#178841'',Coles:''#e01a22'',Aldi:''#1d4fa3''})[r.store] || ''var(--disabled-color)''; ]]]'
+        title:
+        - font-weight: '500'
+        - font-size: 14px
+        - justify-self: start
+        - white-space: normal
+        - overflow: hidden
+        - display: -webkit-box
+        - -webkit-line-clamp: '2'
+        - -webkit-box-orient: vertical
+        meta:
+        - font-size: 12px
+        - color: var(--secondary-text-color)
+        - justify-self: start
+        - white-space: normal
+        price:
+        - font-weight: '700'
+        - font-size: 16px
+        - justify-self: end
+        was:
+        - font-size: 12px
+        - color: var(--secondary-text-color)
+        - text-decoration: line-through
+        - justify-self: end
+        add:
+        - color: var(--primary-color)
+        - align-self: center
+        - --mdc-icon-size: 26px
+- type: grid
+  cards:
   - type: heading
     heading: Shopping list
     icon: mdi:format-list-checks
   - type: todo-list
     entity: todo.shopping_list
     hide_completed: true
+    card_mod:
+      style: 'ha-card { border-radius: 18px; border: 1px solid var(--divider-color); box-shadow: none; }'
   - type: markdown
-    content: '<font color="grey">Tip: write "2 x Milk 2L" for quantities, and be specific (brand, size) for better matches. Products added from search are locked to that exact product at that store; the other stores find their cheapest equivalent.</font>
-
-      '
+    text_only: true
+    content: <small>Write quantities like "2 x Milk 2L" and include brand or size for better matches. Items added from search stay locked to that product; the other stores find their cheapest equivalent.</small>
 - type: grid
   cards:
   - type: heading
-    heading: Where to buy each item
-    icon: mdi:store-marker
+    heading: Where to buy
+    icon: mdi:store-marker-outline
   - type: markdown
-    content: '{% set by = state_attr(''sensor.grocery_saver_cheapest_split_total'',''split_by_store'') or {} %}
+    card_mod: &id001
+      style:
+        .: 'ha-card { border-radius: 18px; border: 1px solid var(--divider-color); box-shadow: none; }'
+        ha-markdown$: "\n              table { width: 100%; border-collapse: collapse; font-size: 14px; }\n              th { text-align: right; font-weight: 600; font-size: 12px; text-transform: uppercase; letter-spacing: .06em;\n                   color: var(--secondary-text-color); padding: 6px 8px; border-bottom: 1px solid var(--divider-color); }\n              th:first-child, td:first-child { text-align: left; }\n              td { text-align: right; padding: 8px; border-bottom: 1px solid var(--divider-color); vertical-align: top; }\n              tr:last-child td { border-bottom: none; }\n              th:nth-child(2) { color: #178841; } th:nth-child(3) { color: #e01a22; } th:nth-child(4) { color: #1d4fa3; }\n              strong { color: var(--success-color, #2f9e44); }\n              h3 { margin: 14px 0 4px; font-size: 15px; }\n              h3:first-child { margin-top: 0; }\n              ha-icon { --mdc-icon-size: 16px; vertical-align: -2px; }\n              small { color: var(--secondary-text-color);\
+          \ }\n            "
+    content: '{% set vi = {''great'': ''<ha-icon icon="mdi:fire" style="color:#e8590c"></ha-icon>'', ''good'': ''<ha-icon icon="mdi:check-decagram" style="color:#2f9e44"></ha-icon>'', ''not_a_deal'': ''<ha-icon icon="mdi:alert-outline" style="color:#e67700"></ha-icon>''} %}
 
-      {% set icons = {''Woolworths'':''🟢'',''Coles'':''🔴'',''Aldi'':''🔵''} %}
+      {% set by = state_attr(''sensor.grocery_saver_cheapest_split_total'',''split_by_store'') or {} %}
+
+      {% set col = {''Woolworths'':''#178841'',''Coles'':''#e01a22'',''Aldi'':''#1d4fa3''} %}
 
       {% for store, items in by.items() %}
 
-      ### {{ icons.get(store,''🛒'') }} {{ store }} · ${{ ''%.2f'' | format(items | sum(attribute=''line'')) }} ({{ items|count }})
+      <h3><font color="{{ col.get(store, '''') }}">●</font> {{ store }} <small>· {{ items|count }} item{{ ''s'' if items|count != 1 }} · ${{ ''%.2f'' | format(items | sum(attribute=''line'')) }}</small></h3>
 
+      <table>
 
-      {% for i in items | sort(attribute=''item'') %}
+      {% for i in items | sort(attribute=''item'') -%}
 
-      - {{ i.qty ~ '' × '' if i.qty > 1 }}[{{ i.item }}]({{ i.url }}) **${{ ''%.2f'' | format(i.line) }}**{{ {''great'':'' 🔥'',''good'':'' ✅'',''not_a_deal'':'' ⚠️''}.get(i.verdict, '' 🏷️'' if i.special else '''') }}<br><font color="grey" size="2">{{ i.name }}</font>
+      <tr><td><a href="{{ i.url }}">{{ i.qty ~ '' × '' if i.qty > 1 }}{{ i.item }}</a> {{ vi.get(i.verdict, '''') }}<br><small>{{ i.name }}</small></td><td>${{ ''%.2f'' | format(i.line) }}</td></tr>
 
       {% endfor %}
 
+      </table>
+
       {% else %}
 
-      Add items to the shopping list to see where they''re cheapest.
+      <small>Add items to your shopping list and they''ll be sorted by the store where each is cheapest.</small>
 
       {% endfor %}
 
@@ -512,9 +1325,12 @@ sections:
   cards:
   - type: heading
     heading: Specials check
-    icon: mdi:tag-search
+    icon: mdi:tag-check-outline
   - type: markdown
-    content: '{% set a = ''sensor.grocery_saver_items_to_buy'' %}
+    card_mod: *id001
+    content: '{% set vi = {''great'': ''<ha-icon icon="mdi:fire" style="color:#e8590c"></ha-icon>'', ''good'': ''<ha-icon icon="mdi:check-decagram" style="color:#2f9e44"></ha-icon>'', ''not_a_deal'': ''<ha-icon icon="mdi:alert-outline" style="color:#e67700"></ha-icon>''} %}
+
+      {% set a = ''sensor.grocery_saver_items_to_buy'' %}
 
       {% set sp = state_attr(a,''specials'') or [] %}
 
@@ -526,67 +1342,64 @@ sections:
 
       {% set new = sp | selectattr(''verdict'',''eq'',''new'') | list %}
 
-      {% if real %}**Real deals on your list**
+      {% if real or fk %}
 
+      <table>
 
-      {% for d in real %}- {{ ''🔥'' if d.verdict == ''great'' else ''✅'' }} **{{ d.item }}** at {{ names.get(d.store, d.store) }} ${{ ''%.2f'' | format(d.price) }}<br><font color="grey" size="2">{{ d.reason }}</font>
+      {% for d in real %}<tr><td>{{ vi[d.verdict] }} <b>{{ d.item }}</b> at {{ names.get(d.store, d.store) }}<br><small>{{ d.reason }}</small></td><td>${{ ''%.2f'' | format(d.price) }}</td></tr>
 
-      {% endfor %}
-
-      {% endif %}
-
-      {% if fk %}**Specials that aren''t really cheaper**
-
-
-      {% for d in fk %}- ⚠️ {{ d.item }} at {{ names.get(d.store, d.store) }} ${{ ''%.2f'' | format(d.price) }}<br><font color="grey" size="2">{{ d.reason }}</font>
+      {% endfor %}{% for d in fk %}<tr><td>{{ vi[''not_a_deal''] }} {{ d.item }} at {{ names.get(d.store, d.store) }}<br><small>{{ d.reason }}</small></td><td>${{ ''%.2f'' | format(d.price) }}</td></tr>
 
       {% endfor %}
 
-      {% endif %}
-
-      {% if new %}<font color="grey">🏷️ {{ new | count }} special{{ ''s'' if new|count != 1 }} still being checked: {{ new | map(attribute=''item'') | join('', '') }}.</font>
+      </table>
 
       {% endif %}
 
-      {% if not real and not fk and not new %}No specials on your list right now.{% endif %}
+      {% if new %}<small><ha-icon icon="mdi:timer-sand"></ha-icon> {{ new | count }} special{{ ''s'' if new|count != 1 }} still building price history: {{ new | map(attribute=''item'') | join('', '') }}</small>
 
+      {% endif %}
 
-      <font color="grey" size="2">Grocery Saver remembers every price it sees. A special counts as real only if it''s below the price the item usually sits at over the last 90 days (🔥 = lowest in that time). "Was" prices it has never seen, or specials at the usual price, get ⚠️. It needs about 3 weeks of history per product before it judges.</font>
+      {% if not real and not fk and not new %}<small>No specials on your list right now.</small>
+
+      {% endif %}
+
+      <small><ha-icon icon="mdi:fire" style="color:#e8590c"></ha-icon> lowest in 90 days &nbsp; <ha-icon icon="mdi:check-decagram" style="color:#2f9e44"></ha-icon> below usual price &nbsp; <ha-icon icon="mdi:alert-outline" style="color:#e67700"></ha-icon> not really cheaper. Judged on what each product usually costs over 90 days, once there are 3 weeks of history.</small>
 
       '
 - type: grid
-  column_span: 3
   cards:
   - type: heading
     heading: Price comparison
     icon: mdi:compare-horizontal
   - type: markdown
-    content: '{% set rows = state_attr(''sensor.grocery_saver_items_to_buy'',''rows'') or [] %}
+    card_mod: *id001
+    content: '{% set vi = {''great'': ''<ha-icon icon="mdi:fire" style="color:#e8590c"></ha-icon>'', ''good'': ''<ha-icon icon="mdi:check-decagram" style="color:#2f9e44"></ha-icon>'', ''not_a_deal'': ''<ha-icon icon="mdi:alert-outline" style="color:#e67700"></ha-icon>''} %}
 
-      {% set stores = [(''woolworths'',''Woolies''),(''coles'',''Coles''),(''aldi'',''Aldi'')] %}
+      {% set rows = state_attr(''sensor.grocery_saver_items_to_buy'',''rows'') or [] %}
 
-      | Item | {% for k,n in stores %}{{ n }} | {% endfor %}Save |
+      {% set stores = [(''woolworths'',''Woolworths''),(''coles'',''Coles''),(''aldi'',''Aldi'')] %}
 
-      |:--|{% for k,n in stores %}--:|{% endfor %}--:|
+      {% if rows %}
+
+      <table>
+
+      <tr><th>Item</th>{% for k,n in stores %}<th>{{ n }}</th>{% endfor %}<th>Spread</th></tr>
 
       {% for r in rows | sort(attribute=''save'', reverse=true) -%}
 
-      | {{ r.qty ~ ''× '' if r.qty > 1 }}{{ r.item }} |{% for k,n in stores %}{% set p = r.prices.get(k) %} {% if p %}{% if r.cheapest == k %}**${{ ''%.2f'' | format(p.line) }}**{% else %}${{ ''%.2f'' | format(p.line) }}{% endif %}{{ {''great'':'' 🔥'',''good'':'' ✅'',''not_a_deal'':'' ⚠️''}.get(p.verdict, '' 🏷️'' if p.special else '''') }}{% else %}–{% endif %} |{% endfor %} {{ ''$%.2f'' | format(r.save) if r.save > 0 else '''' }} |
+      <tr><td>{{ r.qty ~ '' × '' if r.qty > 1 }}{{ r.item }}</td>{% for k,n in stores %}{% set p = r.prices.get(k) %}<td>{% if p %}{% if r.cheapest == k %}<strong>${{ ''%.2f'' | format(p.line) }}</strong>{% else %}${{ ''%.2f'' | format(p.line) }}{% endif %} {{ vi.get(p.verdict, '''') }}{% else %}<small>—</small>{% endif %}</td>{% endfor %}<td>{{ ''$%.2f'' | format(r.save) if r.save > 0 else '''' }}</td></tr>
 
       {% endfor %}
 
-      '
-  - type: markdown
-    content: '{% set ns = namespace(bad=[]) %}
+      </table>
 
-      {% for k in [''woolworths'',''coles'',''aldi''] %}
+      <small>Cheapest price for each item in green. Spread is the gap between the dearest and cheapest store.</small>
 
-      {% set e = ''sensor.grocery_saver_'' ~ k ~ ''_total'' %}
+      {% else %}
 
-      {% if state_attr(e,''working'') == false %}{% set ns.bad = ns.bad + [state_attr(e,''store'') ~ '': '' ~ state_attr(e,''error'')] %}{% endif %}
+      <small>Nothing to compare yet.</small>
 
-      {% endfor %}
-
-      {% if ns.bad %}⚠️ Couldn''t reach {{ ns.bad | join(''; '') }}. Showing the last prices found.{% else %}<font color="grey">Prices from each store''s website for the default store location. Online prices can differ a little from your local store.</font>{% endif %}
+      {% endif %}
 
       '
