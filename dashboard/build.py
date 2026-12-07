@@ -351,9 +351,9 @@ list_tools = {"type": "grid", "columns": 3, "square": False, "cards": [
                 {"entity_id": "select.grocery_saver_shopping_list_order",
                  "option": "[[[ return entity.attributes.order === 'store' ? 'By aisle' : 'By cheapest store'; ]]]"}),
      "icon": "[[[ return entity.attributes.order === 'store' ? 'mdi:store' : 'mdi:sort-variant'; ]]]"},
-    dyn_pill("mdi:undo", "[[[ return entity.attributes.last_ticked ? 'Undo tick' : 'Undo'; ]]]", "grocery_saver.undo_tick",
+    dyn_pill("mdi:undo", "[[[ return entity.attributes.last_ticked ? 'Undo' : 'Undo'; ]]]", "grocery_saver.undo_tick",
              dim_js="[[[ return entity.attributes.last_ticked ? '1' : '0.4'; ]]]"),
-    dyn_pill("mdi:broom", "[[[ const t = entity.attributes.ticked || 0; return 'Clear ' + t + ' ticked'; ]]]", "grocery_saver.clear_ticked",
+    dyn_pill("mdi:broom", "[[[ const t = entity.attributes.ticked || 0; return t ? 'Clear ' + t : 'Clear'; ]]]", "grocery_saver.clear_ticked",
              dim_js="[[[ return entity.attributes.ticked ? '1' : '0.4'; ]]]"),
 ]}
 
@@ -551,7 +551,7 @@ view = {
             {"type": "heading", "heading": "Shopping list", "icon": "mdi:format-list-checks"},
             list_summary,
             {"type": "entities", "card_mod": {"style": f"ha-card {{ {CARD_BASE} }}"},
-             "entities": [{"entity": "text.grocery_saver_add_to_list", "name": "Add: milk, 2 bread, eggs…", "icon": "mdi:playlist-plus"}]},
+             "entities": [{"entity": "text.grocery_saver_add_to_list", "name": "Add items (e.g. milk, 2 bread, eggs)", "icon": "mdi:playlist-plus"}]},
             list_tools,
             *edit_panel,
             *[list_row(n) for n in range(1, 41)],

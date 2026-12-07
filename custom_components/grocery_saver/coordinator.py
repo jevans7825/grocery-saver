@@ -356,7 +356,12 @@ class GrocerySaverCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             self.hass.async_create_task(self.async_update_list_view())
             self.hass.async_create_task(self.async_request_refresh())
 
-        self._unsub = async_track_state_change_event(self.hass, [self.todo_entity], _list_changed)
+        unsubs = [async_track_state_change_event(self.hass, [self.todo_entity], _list_changed)]
+        # Renames and ticks don't always change the todo entity's state (its
+        # state is just the count), so also listen to the built-in list's event.
+        if self.todo_entity == DEFAULT_TODO_ENTITY:
+            unsubs.append(self.hass.bus.async_listen("shopping_list_updated", _list_changed))
+        self._unsub = lambda: [u() for u in unsubs]
 
     @callback
     def async_stop_listening(self) -> None:
@@ -549,6 +554,8 @@ class GrocerySaverCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             raw = await self._todo_items()
             today = dt_util.now().date().isoformat()
             open_items, done_uids, seen = [], set(), set()
+            new_done = [i for i in raw if i.get("status") == "completed"
+                        and (i.get("uid") or i.get("summary")) not in self._done_seen]
             for it in raw:
                 summary = (it.get("summary") or "").strip()
                 if not summary:
@@ -559,7 +566,7 @@ class GrocerySaverCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     if uid not in self._done_seen:
                         # First run: learn from what's already ticked off.
                         shopping.record_bought(self.bought, summary, today)
-                        if self._done_seeded:
+                        if self._done_seeded and len(new_done) <= 3:
                             self.last_ticked = {"uid": uid, "summary": summary}
                 elif summary.lower() not in seen:
                     seen.add(summary.lower())
@@ -621,7 +628,12 @@ class GrocerySaverCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 current.append({"uid": f"new-{len(current)}", "summary": plan["summary"]})
                 added.append(plan["summary"])
         self._save()
+        await self._after_list_edit()
         return {"added": added, "merged": merged}
+
+    async def _after_list_edit(self) -> None:
+        await self.async_update_list_view()
+        self.hass.async_create_task(self.async_request_refresh())
 
     def _row(self, uid: str) -> dict[str, Any]:
         for r in self.list_rows:
@@ -635,17 +647,20 @@ class GrocerySaverCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         if new_qty <= 0:
             await self.hass.services.async_call(
                 "todo", "remove_item", {"entity_id": self.todo_entity, "item": r["uid"]}, blocking=True)
+            await self._after_list_edit()
             return
         summary = shopping.with_qty(r["name"], new_qty)
         self._move_keys(r["summary"], summary)
         self._save()
         await self.hass.services.async_call(
             "todo", "update_item", {"entity_id": self.todo_entity, "item": r["uid"], "rename": summary}, blocking=True)
+        await self._after_list_edit()
 
     async def async_tick(self, uid: str) -> None:
         r = self._row(uid)
         await self.hass.services.async_call(
             "todo", "update_item", {"entity_id": self.todo_entity, "item": r["uid"], "status": "completed"}, blocking=True)
+        await self.async_update_list_view()
 
     async def async_undo_tick(self) -> None:
         last = self.last_ticked
@@ -658,6 +673,7 @@ class GrocerySaverCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         await self.hass.services.async_call(
             "todo", "update_item", {"entity_id": self.todo_entity, "item": last["uid"], "status": "needs_action"},
             blocking=True)
+        await self.async_update_list_view()
 
     async def async_set_aisle(self, uid: str, aisle: str) -> None:
         key = shopping.aisle_key(aisle)
@@ -686,6 +702,7 @@ class GrocerySaverCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         if self.list_done:
             await self.hass.services.async_call(
                 "todo", "remove_completed_items", {"entity_id": self.todo_entity}, blocking=True)
+            await self.async_update_list_view()
 
     async def async_add_suggestion(self, index: int, qty: int = 1) -> str:
         sugg = self.suggestions()

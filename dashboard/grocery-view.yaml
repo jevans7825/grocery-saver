@@ -1323,7 +1323,7 @@ sections:
       style: 'ha-card { border-radius: 18px; border: 1px solid var(--divider-color); box-shadow: none; }'
     entities:
     - entity: text.grocery_saver_add_to_list
-      name: 'Add: milk, 2 bread, eggs…'
+      name: Add items (e.g. milk, 2 bread, eggs)
       icon: mdi:playlist-plus
   - type: grid
     columns: 3
@@ -1357,7 +1357,7 @@ sections:
       - sensor.grocery_saver_shopping_list
     - type: custom:button-card
       icon: mdi:undo
-      name: '[[[ return entity.attributes.last_ticked ? ''Undo tick'' : ''Undo''; ]]]'
+      name: '[[[ return entity.attributes.last_ticked ? ''Undo'' : ''Undo''; ]]]'
       layout: icon_name
       tap_action:
         action: perform-action
@@ -1381,7 +1381,7 @@ sections:
       - sensor.grocery_saver_shopping_list
     - type: custom:button-card
       icon: mdi:broom
-      name: '[[[ const t = entity.attributes.ticked || 0; return ''Clear '' + t + '' ticked''; ]]]'
+      name: '[[[ const t = entity.attributes.ticked || 0; return t ? ''Clear '' + t : ''Clear''; ]]]'
       layout: icon_name
       tap_action:
         action: perform-action
