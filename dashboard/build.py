@@ -592,10 +592,8 @@ view = {
 }
 
 receipts_view = {
-    "title": "Receipts", "path": "receipts", "icon": "mdi:receipt-text-outline", "type": "sections", "max_columns": 2,
-    "sections": [{"type": "grid", "column_span": 2, "cards": [
-        {"type": "custom:grocery-saver-receipts-card", "grid_options": {"columns": "full"}},
-    ]}],
+    "title": "Receipts", "path": "receipts", "icon": "mdi:receipt-text-outline", "type": "panel",
+    "cards": [{"type": "custom:grocery-saver-receipts-card"}],
 }
 
 if __name__ == "__main__":
