@@ -35,6 +35,7 @@ Rules: expand abbreviations (e.g. "Bf Sctch Fillet CW" = beef scotch fillet, "I/
 Combine identical lines into one item with qty and the summed price. Apply discount lines to the item above them.
 Use Australian supermarket wording and spelling in "search" (broccolini not baby broccoli, favourites not favorites, chips not crisps).
 Dates on Australian receipts are day/month/year (07/12/26 = 2026-12-07).
+Read each price on the same line as its item; prices are right-aligned, so check you haven't shifted a line. The item prices must add up to the subtotal.
 Leave out subtotal, total, GST, payment, card, change, rounding and loyalty lines. Prices are in dollars."""
 
 
@@ -135,6 +136,16 @@ def fix_date(value: str | None, today: Date) -> str:
         # A months-old receipt is less likely than a month/day mix-up of a recent one.
         d = swapped
     return d.isoformat()
+
+
+def total_check(receipt: dict[str, Any]) -> str | None:
+    """Warn when the items don't add up to the receipt total (a misread price)."""
+    total = receipt.get("total")
+    got = round(sum(i["price"] for i in receipt.get("items", [])), 2)
+    if total is None or abs(got - total) <= 0.05:
+        return None
+    return (f"The items add up to ${got:.2f} but the receipt total is ${total:.2f}, "
+            "so a price or item may be misread. Tap Fix items to check them against the photo.")
 
 
 def query_for(item: dict[str, Any]) -> str:
@@ -378,6 +389,7 @@ class ReceiptBook:
             raise ReceiptError(receipt["error"]) from err
         parsed["date"] = fix_date(parsed["date"], dt_util.now().date())
         receipt.update(parsed, status="comparing")
+        receipt["check"] = total_check(parsed)
         self._record_bought(receipt)
         self._changed()
         self.hass.async_create_background_task(self.async_compare(rid), f"grocery_saver compare receipt {rid}")
@@ -444,12 +456,19 @@ class ReceiptBook:
                 price = _num(it.get("price"))
                 if not name or price is None:
                     continue
-                old = next((o for o in r["items"] if o["name"] == it.get("old_name", name)), {})
-                search = it.get("search") or (old.get("search") if old.get("name") == name else name)
-                items.append({**{k: old.get(k) for k in ("text", "brand", "weight_kg")},
-                              "name": name, "search": search, "qty": max(1, int(it.get("qty") or 1)),
-                              "price": price, **({"brand": None} if old.get("name") != name else {})})
+                i = it.get("i")
+                old = r["items"][i] if isinstance(i, int) and 0 <= i < len(r["items"]) else {}
+                renamed = old.get("name") != name
+                items.append({
+                    "name": name, "text": old.get("text", ""),
+                    "brand": None if renamed else old.get("brand"),
+                    "search": name if renamed else old.get("search", name),
+                    "qty": max(1, int(it.get("qty") or 1)), "price": price,
+                    "weight_kg": old.get("weight_kg"), "by_weight": False if renamed else old.get("by_weight", False),
+                    "exclude": [] if renamed else old.get("exclude", []),
+                })
             r["items"] = items
+        r["check"] = total_check(r)
         self._changed()
         self.hass.async_create_background_task(self.async_compare(rid), f"grocery_saver compare receipt {rid}")
         return r

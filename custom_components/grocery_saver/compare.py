@@ -116,6 +116,9 @@ FORM_WORDS = {
     "chips", "bread", "cake", "cakes", "muffin", "muffins", "snack", "snacks", "bar", "bars",
     "pasta", "pappardelle", "fettuccine", "noodles", "sauce", "custard", "powder", "dried",
     "baby", "kids", "lollies", "cordial", "ice", "frozen", "puree",
+    # different product made from the item: "tomato" isn't "tomato paste"
+    "paste", "mix", "kernels", "popping", "shredded", "grated", "diced", "seasoning", "soup",
+    "stock", "concentrate", "relish", "chutney", "pickled", "canned", "tinned",
 }
 
 

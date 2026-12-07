@@ -262,6 +262,7 @@
         ${r.status === "reading" ? `<div class="status"><ha-icon class="spin" icon="mdi:loading"></ha-icon>Reading your receipt…</div>` : ""}
         ${r.status === "comparing" ? `<div class="status"><ha-icon class="spin" icon="mdi:loading"></ha-icon>Checking each item at the other stores…</div>` : ""}
         ${r.error ? `<div class="err">${esc(r.error)}</div>` : ""}
+        ${r.check && !s.editing ? `<div class="status" style="border-left:4px solid #e67700"><ha-icon icon="mdi:alert-outline" style="color:#e67700"></ha-icon>${esc(r.check)}</div>` : ""}
         ${!busy && verdicts ? `<div class="verdicts">${verdicts}</div>` : ""}
         ${!busy && cheaper ? `<div class="muted" style="margin-bottom:8px">💡 Cheaper elsewhere: ${cheaper}</div>` : ""}
         ${table}
@@ -274,7 +275,7 @@
                <button class="btn ghost small" data-photo><ha-icon icon="mdi:image"></ha-icon>${s.showPhoto ? "Hide photo" : "Photo"}</button>
                <button class="btn ${s.confirmDelete ? "danger" : "ghost"} small" data-delete><ha-icon icon="mdi:delete"></ha-icon>${s.confirmDelete ? "Tap again to delete" : "Delete"}</button>`}
         </div>
-        ${s.showPhoto && s.photo ? `<img class="photo" src="${s.photo}">` : ""}
+        ${(s.showPhoto || s.editing) && s.photo ? `<img class="photo" src="${s.photo}">` : ""}
         <div class="muted" style="margin-top:10px">Prices are each store's online price now. Green = cheaper than you paid. Grey "?" = not sure it's the same product, so it isn't counted; tap a price to count it or to mark it "not the same". Items sold by weight are only compared when the weight is on the receipt.</div>`;
     }
 
@@ -292,7 +293,7 @@
       if (input) input.addEventListener("change", () => this.scan(input.files[0]));
       on("[data-open]", (e) => { this._closed = null; this.set({ photo: null, showPhoto: false, editing: false, picked: {}, confirmDelete: false }); this.open(e.currentTarget.dataset.open); });
       on("[data-back]", () => { clearTimeout(this._poll); this._closed = this.s.receipt && this.s.receipt.id; this.set({ view: "list", receipt: null, confirmDelete: false, error: "" }); this.load(); });
-      on("[data-edit]", () => this.set({ editing: true }));
+      on("[data-edit]", async () => { if (!this.s.photo) await this.open(this.s.receipt.id, true); this.set({ editing: true }); });
       on("[data-cancel]", () => this.set({ editing: false }));
       on("[data-save]", () => this.saveEdit());
       on("[data-add]", () => this.addPicked());
