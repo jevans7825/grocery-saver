@@ -70,7 +70,7 @@ def store_card(key, name, colour, letter):
         "custom_fields": {
             "badge": f"<span>{letter}</span>",
             "name": name,
-            "best": f"""[[[ const b = states['{S}best_single_store']; return b && b.state === '{name}' ? 'BEST' : ''; ]]]""",
+            "best": f"""[[[ const b = states['{S}best_single_store']; return b && b.state === '{name}' ? 'BEST STORE' : ''; ]]]""",
             "total": f"[[[ return {money_js('entity.state')}; ]]]",
             "bar": """[[[
               const a = entity.attributes, n = a.items_total || 0, p = a.priced || 0;
@@ -87,13 +87,13 @@ def store_card(key, name, colour, letter):
         "styles": {
             "card": [{"padding": "14px"}, {"position": "relative"}, {"border-radius": "18px"}, {"border": "1px solid var(--divider-color)"}, {"box-shadow": "none"},
                      {"border-top": f"4px solid {colour}"}],
-            "grid": [{"grid-template-areas": '"badge name" "total total" "bar bar" "cover cover"'},
+            "grid": [{"grid-template-areas": '"badge name" "total total" "bar bar" "cover cover" "best best"'},
                      {"grid-template-columns": "26px 1fr"}, {"row-gap": "8px"}, {"column-gap": "8px"}, {"text-align": "left"}],
             "custom_fields": {
                 "badge": [{"width": "26px"}, {"height": "26px"}, {"border-radius": "8px"}, {"background": colour}, {"color": "white"},
                           {"font-weight": "700"}, {"font-size": "13px"}, {"display": "flex"}, {"align-items": "center"}, {"justify-content": "center"}],
-                "name": [{"font-weight": "600"}, {"justify-self": "start"}, {"align-self": "center"}, {"font-size": "14px"}],
-                "best": [{"position": "absolute"}, {"top": "10px"}, {"right": "10px"}, {"display": f"[[[ const b = states['{S}best_single_store']; return b && b.state === '{name}' ? 'block' : 'none'; ]]]"},{"font-size": "10px"}, {"font-weight": "700"}, {"letter-spacing": "0.08em"}, {"color": colour},
+                "name": [{"font-weight": "600"}, {"justify-self": "start"}, {"align-self": "center"}, {"font-size": "13px"}, {"overflow": "visible"}, {"white-space": "normal"}],
+                "best": [{"justify-self": "start"}, {"display": f"[[[ const b = states['{S}best_single_store']; return b && b.state === '{name}' ? 'block' : 'none'; ]]]"},{"font-size": "10px"}, {"font-weight": "700"}, {"letter-spacing": "0.08em"}, {"color": colour},
                          {"border": f"1px solid {colour}"}, {"border-radius": "999px"}, {"padding": "2px 8px"}, {"align-self": "center"}],
                 "total": [{"font-size": "26px"}, {"font-weight": "700"}, {"justify-self": "start"}],
                 "bar": [{"width": "100%"}],

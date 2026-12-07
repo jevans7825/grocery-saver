@@ -75,7 +75,7 @@ sections:
       custom_fields:
         badge: <span>W</span>
         name: Woolworths
-        best: '[[[ const b = states[''sensor.grocery_saver_best_single_store'']; return b && b.state === ''Woolworths'' ? ''BEST'' : ''''; ]]]'
+        best: '[[[ const b = states[''sensor.grocery_saver_best_single_store'']; return b && b.state === ''Woolworths'' ? ''BEST STORE'' : ''''; ]]]'
         total: '[[[ return ''$'' + Number(entity.state || 0).toFixed(2); ]]]'
         bar: "[[[\n              const a = entity.attributes, n = a.items_total || 0, p = a.priced || 0;\n              const pct = n ? Math.round(100 * p / n) : 0;\n              return `<div style=\"height:6px;border-radius:3px;background:var(--divider-color);overflow:hidden\">\n                        <div style=\"height:100%;width:${pct}%;background:#178841\"></div></div>`;\n            ]]]"
         cover: "[[[\n              const a = entity.attributes;\n              if (a.working === false) return '<ha-icon icon=\"mdi:alert-circle-outline\" style=\"--mdc-icon-size:14px;color:var(--warning-color)\"></ha-icon> ' + (a.paused_until ? 'Paused · retrying' : 'Not reachable');\n              return (a.priced || 0) + ' of ' + (a.items_total || 0) + ' items' + (a.specials ? ' · ' + a.specials + ' on special' : '');\n            ]]]"
@@ -88,7 +88,7 @@ sections:
         - box-shadow: none
         - border-top: '4px solid #178841'
         grid:
-        - grid-template-areas: '"badge name" "total total" "bar bar" "cover cover"'
+        - grid-template-areas: '"badge name" "total total" "bar bar" "cover cover" "best best"'
         - grid-template-columns: 26px 1fr
         - row-gap: 8px
         - column-gap: 8px
@@ -109,11 +109,11 @@ sections:
           - font-weight: '600'
           - justify-self: start
           - align-self: center
-          - font-size: 14px
+          - font-size: 13px
+          - overflow: visible
+          - white-space: normal
           best:
-          - position: absolute
-          - top: 10px
-          - right: 10px
+          - justify-self: start
           - display: '[[[ const b = states[''sensor.grocery_saver_best_single_store'']; return b && b.state === ''Woolworths'' ? ''block'' : ''none''; ]]]'
           - font-size: 10px
           - font-weight: '700'
@@ -145,7 +145,7 @@ sections:
       custom_fields:
         badge: <span>C</span>
         name: Coles
-        best: '[[[ const b = states[''sensor.grocery_saver_best_single_store'']; return b && b.state === ''Coles'' ? ''BEST'' : ''''; ]]]'
+        best: '[[[ const b = states[''sensor.grocery_saver_best_single_store'']; return b && b.state === ''Coles'' ? ''BEST STORE'' : ''''; ]]]'
         total: '[[[ return ''$'' + Number(entity.state || 0).toFixed(2); ]]]'
         bar: "[[[\n              const a = entity.attributes, n = a.items_total || 0, p = a.priced || 0;\n              const pct = n ? Math.round(100 * p / n) : 0;\n              return `<div style=\"height:6px;border-radius:3px;background:var(--divider-color);overflow:hidden\">\n                        <div style=\"height:100%;width:${pct}%;background:#e01a22\"></div></div>`;\n            ]]]"
         cover: "[[[\n              const a = entity.attributes;\n              if (a.working === false) return '<ha-icon icon=\"mdi:alert-circle-outline\" style=\"--mdc-icon-size:14px;color:var(--warning-color)\"></ha-icon> ' + (a.paused_until ? 'Paused · retrying' : 'Not reachable');\n              return (a.priced || 0) + ' of ' + (a.items_total || 0) + ' items' + (a.specials ? ' · ' + a.specials + ' on special' : '');\n            ]]]"
@@ -158,7 +158,7 @@ sections:
         - box-shadow: none
         - border-top: '4px solid #e01a22'
         grid:
-        - grid-template-areas: '"badge name" "total total" "bar bar" "cover cover"'
+        - grid-template-areas: '"badge name" "total total" "bar bar" "cover cover" "best best"'
         - grid-template-columns: 26px 1fr
         - row-gap: 8px
         - column-gap: 8px
@@ -179,11 +179,11 @@ sections:
           - font-weight: '600'
           - justify-self: start
           - align-self: center
-          - font-size: 14px
+          - font-size: 13px
+          - overflow: visible
+          - white-space: normal
           best:
-          - position: absolute
-          - top: 10px
-          - right: 10px
+          - justify-self: start
           - display: '[[[ const b = states[''sensor.grocery_saver_best_single_store'']; return b && b.state === ''Coles'' ? ''block'' : ''none''; ]]]'
           - font-size: 10px
           - font-weight: '700'
@@ -215,7 +215,7 @@ sections:
       custom_fields:
         badge: <span>A</span>
         name: Aldi
-        best: '[[[ const b = states[''sensor.grocery_saver_best_single_store'']; return b && b.state === ''Aldi'' ? ''BEST'' : ''''; ]]]'
+        best: '[[[ const b = states[''sensor.grocery_saver_best_single_store'']; return b && b.state === ''Aldi'' ? ''BEST STORE'' : ''''; ]]]'
         total: '[[[ return ''$'' + Number(entity.state || 0).toFixed(2); ]]]'
         bar: "[[[\n              const a = entity.attributes, n = a.items_total || 0, p = a.priced || 0;\n              const pct = n ? Math.round(100 * p / n) : 0;\n              return `<div style=\"height:6px;border-radius:3px;background:var(--divider-color);overflow:hidden\">\n                        <div style=\"height:100%;width:${pct}%;background:#1d4fa3\"></div></div>`;\n            ]]]"
         cover: "[[[\n              const a = entity.attributes;\n              if (a.working === false) return '<ha-icon icon=\"mdi:alert-circle-outline\" style=\"--mdc-icon-size:14px;color:var(--warning-color)\"></ha-icon> ' + (a.paused_until ? 'Paused · retrying' : 'Not reachable');\n              return (a.priced || 0) + ' of ' + (a.items_total || 0) + ' items' + (a.specials ? ' · ' + a.specials + ' on special' : '');\n            ]]]"
@@ -228,7 +228,7 @@ sections:
         - box-shadow: none
         - border-top: '4px solid #1d4fa3'
         grid:
-        - grid-template-areas: '"badge name" "total total" "bar bar" "cover cover"'
+        - grid-template-areas: '"badge name" "total total" "bar bar" "cover cover" "best best"'
         - grid-template-columns: 26px 1fr
         - row-gap: 8px
         - column-gap: 8px
@@ -249,11 +249,11 @@ sections:
           - font-weight: '600'
           - justify-self: start
           - align-self: center
-          - font-size: 14px
+          - font-size: 13px
+          - overflow: visible
+          - white-space: normal
           best:
-          - position: absolute
-          - top: 10px
-          - right: 10px
+          - justify-self: start
           - display: '[[[ const b = states[''sensor.grocery_saver_best_single_store'']; return b && b.state === ''Aldi'' ? ''block'' : ''none''; ]]]'
           - font-size: 10px
           - font-weight: '700'
