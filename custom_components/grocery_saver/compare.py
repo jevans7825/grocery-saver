@@ -105,7 +105,7 @@ FORM_WORDS = {
     "yogurt", "yoghurt", "pouch", "pouches", "smoothie", "juice", "flavoured", "flavour",
     "chips", "bread", "cake", "cakes", "muffin", "muffins", "snack", "snacks", "bar", "bars",
     "pasta", "pappardelle", "fettuccine", "noodles", "sauce", "custard", "powder", "dried",
-    "baby", "kids", "lollies", "cordial", "ice", "frozen", "puree", "jam", "spread",
+    "baby", "kids", "lollies", "cordial", "ice", "frozen", "puree",
 }
 
 
@@ -114,6 +114,7 @@ FORM_WORDS = {
 SINGLE_WORD_FORM_WORDS = {
     "biscuit", "biscuits", "cookie", "cookies", "chocolate", "cereal", "drink", "drinks",
     "milk", "cream", "crackers", "wafer", "wafers", "ready", "pods", "capsules", "bites",
+    "croissant", "croissants", "go",
 }
 
 

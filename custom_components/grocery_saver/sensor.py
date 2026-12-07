@@ -43,6 +43,7 @@ def _store_desc(store: str) -> GSDescription:
             "like_for_like_count": d["like_for_like_count"],
             "working": d["store_status"].get(s, {}).get("ok"),
             "error": d["store_status"].get(s, {}).get("error"),
+            "paused_until": d["store_status"].get(s, {}).get("paused_until"),
         },
     )
 

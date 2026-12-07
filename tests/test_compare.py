@@ -58,6 +58,8 @@ def test_live_mismatches():
     assert c.match_score("Tim Tam original", "Arnott's Tim Tam Original Chocolate Biscuits 200g") == 1
     assert c.match_score("nutella", "Nutella B Ready Biscuit 6 pack") == 0
     assert c.match_score("nutella", "Ferrero Nutella 400g") == 1
+    assert c.match_score("nutella", "Nutella Hazelnut Spread 400g") == 1
+    assert c.match_score("nutella", "Nutella Croissants 4 pack") == 0
     assert c.match_score("milk", "Cadbury Dairy Milk Chocolate 180g") == 0
     # 4+ words may miss one non-size word
     item = c.parse_item("Dairy farmers full cream milk 2L")

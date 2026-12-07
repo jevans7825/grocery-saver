@@ -171,11 +171,8 @@ class Coles(StoreClient):
             await self._warm_up()
         raw = await self._fetch(query)
         if raw is None:
-            # Imperva's bot check returned a page without data: back off, retry once.
-            await asyncio.sleep(15)
-            await self._warm_up()
-            raw = await self._fetch(query)
-        if raw is None:
+            # Coles' bot check refused the request. Don't retry; the coordinator
+            # pauses Coles for a few hours and keeps the last prices.
             raise StoreError("coles: blocked by bot check (no page data)")
         data = json.loads(raw)
         results = data["props"]["pageProps"]["searchResults"]["results"]

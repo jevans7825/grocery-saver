@@ -48,6 +48,8 @@ _LOGGER = logging.getLogger(__name__)
 
 # After this many failures in one run, stop asking that store until next run.
 MAX_FAILS_PER_RUN = 3
+# When a store refuses us (bot check), leave it alone for this long.
+BLOCKED_PAUSE_SECONDS = 6 * 3600
 
 
 class GrocerySaverCoordinator(DataUpdateCoordinator[dict[str, Any]]):
@@ -73,7 +75,7 @@ class GrocerySaverCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         # cache[store][query_lower] = {"t": epoch, "products": [dict, ...]}
         self._cache: dict[str, dict[str, dict[str, Any]]] = {s: {} for s in self.stores}
         self.store_status: dict[str, dict[str, Any]] = {
-            s: {"ok": None, "error": None, "last_ok": None} for s in self.stores
+            s: {"ok": None, "error": None, "last_ok": None, "paused_until": 0.0} for s in self.stores
         }
         self._unsub = None
         # pins[list item summary lower] = {store: product_id}
@@ -99,12 +101,18 @@ class GrocerySaverCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             return []
         self.search_state = "searching"
         self.async_update_listeners()
-        names = list(self.clients)
+        now = time.time()
+        names = [n for n in self.clients if now >= self.store_status[n]["paused_until"]]
+        for n in self.clients:
+            if n not in names:
+                self.search_errors.append(f"{n}: paused after being blocked, trying again later")
         found = await asyncio.gather(*(self.clients[n].search(query) for n in names), return_exceptions=True)
         per_store: dict[str, list[Product]] = {}
         for name, res in zip(names, found):
             if isinstance(res, Exception):
                 self.search_errors.append(str(res))
+                if "bot check" in str(res) or "HTTP 403" in str(res) or "HTTP 429" in str(res):
+                    self.store_status[name]["paused_until"] = time.time() + BLOCKED_PAUSE_SECONDS
                 continue
             per_store[name] = res
             # Searching also warms the price cache for that exact term.
@@ -198,13 +206,16 @@ class GrocerySaverCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         now = time.time()
         if hit and now - hit["t"] < self.cache_seconds:
             return [Product(**p) for p in hit["products"]]
-        if fails[store] >= MAX_FAILS_PER_RUN:
+        status = self.store_status[store]
+        if fails[store] >= MAX_FAILS_PER_RUN or now < status["paused_until"]:
             return [Product(**p) for p in hit["products"]] if hit else None
         try:
             products = await self.clients[store].search(query)
         except StoreError as err:
             fails[store] += 1
-            self.store_status[store].update(ok=False, error=str(err))
+            status.update(ok=False, error=str(err))
+            if "bot check" in str(err) or "HTTP 403" in str(err) or "HTTP 429" in str(err):
+                status["paused_until"] = now + BLOCKED_PAUSE_SECONDS
             _LOGGER.debug("Search failed: %s", err)
             # Fall back to stale prices rather than nothing.
             return [Product(**p) for p in hit["products"]] if hit else None
@@ -247,6 +258,8 @@ class GrocerySaverCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
         basket = build_basket(items, matches, self.stores, verdicts)
         basket["store_status"] = {
-            s: {"ok": v["ok"], "error": v["error"]} for s, v in self.store_status.items()
+            s: {"ok": v["ok"], "error": v["error"],
+                "paused_until": dt_util.utc_from_timestamp(v["paused_until"]).isoformat() if v["paused_until"] > time.time() else None}
+            for s, v in self.store_status.items()
         }
         return basket
