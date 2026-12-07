@@ -13,6 +13,7 @@ from homeassistant.helpers.event import async_track_time_change
 
 from .const import DOMAIN, SERVICE_ADD_RESULT, SERVICE_REFRESH, SERVICE_SEARCH
 from .coordinator import GrocerySaverCoordinator
+from .recipe_api import async_setup_recipes
 
 PLATFORMS = [Platform.SELECT, Platform.SENSOR, Platform.TEXT, Platform.TODO]
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
@@ -147,6 +148,8 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
             DOMAIN, name, _wrap(fn), schema=vol.Schema(schema),
             supports_response=SupportsResponse.OPTIONAL if resp else SupportsResponse.NONE,
         )
+
+    await async_setup_recipes(hass)
     return True
 
 

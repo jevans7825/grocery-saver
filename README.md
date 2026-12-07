@@ -35,6 +35,16 @@ Service `grocery_saver.refresh` (optional `clear_cache: true`).
 
 A ready-made dashboard view is in [`dashboard/grocery-view.yaml`](dashboard/grocery-view.yaml) (needs Mushroom and card-mod).
 
+## Recipes
+
+Keep your family recipes in Home Assistant, find new ones online, and send any recipe's ingredients to the shopping list so they get priced.
+
+* **Recipes card**: add a *Manual* card with `type: custom:grocery-saver-recipes-card` (the integration loads the card itself, no resource needed). Tabs: *My recipes* (search, tags, ❤️ family filter, ⭐ favourites), *Find recipes* (search [TheMealDB](https://www.themealdb.com) or paste a link from almost any recipe site: RecipeTin Eats, taste.com.au, BBC Good Food…), *Add* (type in a family recipe).
+* **Recipe page**: change the serves and the ingredients scale; untick what you already have and tap *Add to shopping list*. Lines are turned into shop-friendly items (`2 cups plain flour` → `Plain flour`, `1 x 400g can diced tomatoes` → `Diced tomatoes 400g`, `3 carrots` → `3 x Carrots`); salt, pepper and water start unticked. Tap a step to tick it off; *Cook mode* keeps the screen awake.
+* Importing reads the schema.org recipe data that recipe sites publish for search engines. Only public websites can be imported.
+* Recipes are stored in `.storage/grocery_saver.recipes`, so HA backups include them.
+* Services: `recipe_to_shopping_list` (recipe name or id, optional `servings`), `recipe_import` (`url`), `recipe_search`, `recipe_save_online`.
+
 ## Caveats
 
 The stores have no public API. This uses the same endpoints their websites use, which can change or be blocked
