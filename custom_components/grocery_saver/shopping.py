@@ -153,14 +153,21 @@ def plan_add(existing: list[dict[str, Any]], line: str) -> dict[str, Any]:
     return {"action": "add", "summary": with_qty(new.query, new.qty)}
 
 
-def record_bought(bought: dict[str, Any], name: str, today: str) -> None:
-    """Count a ticked-off item for "buy again" suggestions."""
+def record_bought(bought: dict[str, Any], name: str, today: str, uid: str | None = None) -> bool:
+    """Count a purchase for "buy again" suggestions. The same uid only counts once."""
     q = clean_name(parse_item(name).query)
     key = q.lower()
-    b = bought.setdefault(key, {"name": q, "count": 0, "last": today})
+    b = bought.setdefault(key, {"name": q, "count": 0, "last": today, "uids": []})
+    uids = b.setdefault("uids", [])
+    if uid and uid in uids:
+        return False
+    if uid:
+        uids.append(uid)
+        del uids[:-30]
     b["count"] += 1
     b["last"] = today
     b["name"] = q
+    return True
 
 
 def suggestions(bought: dict[str, Any], on_list: set[str], limit: int = 12) -> list[dict[str, Any]]:

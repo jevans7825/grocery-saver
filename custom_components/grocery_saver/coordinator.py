@@ -346,6 +346,10 @@ class GrocerySaverCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._notified = saved.get("_notified", [])
         self.meta = saved.get("_meta", {})
         self.bought = saved.get("_bought", {})
+        for b in self.bought.values():
+            # Before 0.10.2 a restart could count the same tick again.
+            if "uids" not in b:
+                b["count"], b["uids"] = 1, []
         self._done_seen = set(saved.get("_done_seen", []))
         self._done_seeded = saved.get("_done_seeded", False)
         self.list_order = saved.get("_list_order", "aisle")
@@ -566,8 +570,8 @@ class GrocerySaverCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     done_uids.add(uid)
                     if uid not in self._done_seen:
                         # First run: learn from what's already ticked off.
-                        shopping.record_bought(self.bought, summary, today)
-                        if self._done_seeded and len(new_done) <= 3:
+                        counted = shopping.record_bought(self.bought, summary, today, uid)
+                        if counted and self._done_seeded and len(new_done) <= 3:
                             self.last_ticked = {"uid": uid, "summary": summary}
                 elif summary.lower() not in seen:
                     seen.add(summary.lower())
@@ -668,8 +672,9 @@ class GrocerySaverCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         if not last:
             raise ValueError("Nothing to undo")
         b = self.bought.get(parse_item(last["summary"]).query.lower())
-        if b and b["count"] > 0:
+        if b and b["count"] > 0 and last["uid"] in b.get("uids", []):
             b["count"] -= 1
+            b["uids"].remove(last["uid"])
         self.last_ticked = None
         await self.hass.services.async_call(
             "todo", "update_item", {"entity_id": self.todo_entity, "item": last["uid"], "status": "needs_action"},

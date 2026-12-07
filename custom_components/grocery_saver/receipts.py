@@ -348,78 +348,9 @@ class ReceiptBook:
         from .shopping import record_bought
 
         receipt["bought"] = []
-        for it in receipt["items"]:
+        for i, it in enumerate(receipt["items"]):
             name = self._bought_name(it)
-            record_bought(self.coordinator.bought, name, receipt["date"])
-            receipt["bought"].append(name)
-        self.coordinator._save()
-        self.coordinator._list_changed_cb()
-
-    # ---------- comparing ----------
-
-    async def async_compare(self, rid: str) -> None:
-        receipt = self.get(rid)
-        receipt["status"] = "comparing"
-        self._changed()
-        coord = self.coordinator
-        own = store_key(receipt.get("store"))
-        stores = [s for s in coord.stores if s != own]
-        fails = {s: 0 for s in coord.stores}
-        try:
-            for item in receipt["items"]:
-                q = query_for(item)
-                results = await asyncio.gather(*(coord._products(s, q, fails) for s in stores))
-                compare_item(item, dict(zip(stores, results)))
-                self._changed()
-            receipt["summary"] = summarise(receipt["items"], stores)
-            receipt["status"] = "done"
-        except Exception as err:  # noqa: BLE001
-            _LOGGER.warning("Comparing receipt failed: %s", err)
-            receipt["summary"] = summarise(receipt["items"], stores)
-            receipt["status"] = "done"
-            receipt["error"] = f"Some prices couldn't be checked: {err}"
-        coord._save()
-        self._changed()
-
-    async def async_update(self, rid: str, changes: dict[str, Any]) -> dict[str, Any]:
-        """Edit a receipt (store, date, total, item names/prices), then re-compare."""
-        r = self.get(rid)
-        for k in ("store", "date", "total"):
-            if k in changes:
-                r[k] = changes[k]
-        if "items" in changes:
-            items = []
-            for it in changes["items"]:
-                name = str(it.get("name") or "").strip()
-                price = _num(it.get("price"))
-                if not name or price is None:
-                    continue
-                i = it.get("i")
-                old = r["items"][i] if isinstance(i, int) and 0 <= i < len(r["items"]) else {}
-                renamed = old.get("name") != name
-                items.append({
-                    "name": name, "text": old.get("text", ""),
-                    "brand": None if renamed else old.get("brand"),
-                    "search": name if renamed else old.get("search", name),
-                    "qty": max(1, int(it.get("qty") or 1)), "price": price,
-                    "weight_kg": old.get("weight_kg"), "by_weight": False if renamed else old.get("by_weight", False),
-                })
-            r["items"] = items
-        self._changed()
-        self.hass.async_create_background_task(self.async_compare(rid), f"grocery_saver compare receipt {rid}")
-        return receipt
-
-    @staticmethod
-    def _bought_name(it: dict[str, Any]) -> str:
-        return it["name"] if it.get("brand") else query_for(it)
-
-    def _record_bought(self, receipt: dict[str, Any]) -> None:
-        from .shopping import record_bought
-
-        receipt["bought"] = []
-        for it in receipt["items"]:
-            name = self._bought_name(it)
-            record_bought(self.coordinator.bought, name, receipt["date"])
+            record_bought(self.coordinator.bought, name, receipt["date"], f"receipt:{receipt['id']}:{i}")
             receipt["bought"].append(name)
         self.coordinator._save()
         self.coordinator._list_changed_cb()
