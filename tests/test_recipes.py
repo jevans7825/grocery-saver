@@ -23,7 +23,7 @@ PAGE = """<html><head>
   "recipeIngredient":["500g beef mince","2 onions, finely diced","1 x 400g can crushed tomatoes","Salt and pepper"],
   "recipeInstructions":[{"@type":"HowToSection","name":"Sauce","itemListElement":[
      {"@type":"HowToStep","text":"Brown the mince."},{"@type":"HowToStep","text":"Add <b>tomatoes</b>."}]},
-     {"@type":"HowToStep","text":"Layer and bake."}],
+     {"@type":"HowToStep","text":"Layer\\nand bake."}],
   "publisher":{"@type":"Organization","name":"RecipeTin Eats"}}]}</script>
 </head></html>"""
 
@@ -64,6 +64,8 @@ def test_helpers():
     assert shopping_item("Salt and pepper, to taste")[1] is False
     assert shopping_item("3 cloves garlic, crushed") == ("Garlic", True)
     assert shopping_item("250 ml milk") == ("Milk 250ml", True)
+    assert shopping_item("5½oz (150g) Pudding rice") == ("Pudding rice 150g", True)
+    assert shopping_item("1½ pints (900ml) Whole milk") == ("Whole milk 900ml", True)
     # Real lines from RecipeTin Eats
     assert shopping_item("1 onion (, finely chopped (white, yellow or brown))") == ("Onion", True)
     assert shopping_item("1 kg / 2 lb beef mince ((ground beef) (Note 1))") == ("Beef mince 1kg", True)
