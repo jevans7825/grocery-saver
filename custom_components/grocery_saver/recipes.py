@@ -86,7 +86,7 @@ _NUM = r"(?:\d+\s+\d+/\d+|\d+/\d+|\d+(?:[.,]\d+)?)"
 _AMOUNT_RE = re.compile(rf"^\s*(?P<a>{_NUM})(?:\s*(?:-|–|to)\s*(?P<b>{_NUM}))?\s*", re.I)
 _UNIT_RE = re.compile(
     r"^(?P<u>" + "|".join(sorted({re.escape(u) for u in (*COOK_UNITS, *SHOP_UNITS)}, key=len, reverse=True))
-    + r")\.?(?=[\s,(]|$)\s*(?:of\s+)?",
+    + r")\.?(?=[\s,(/]|$)\s*(?:of\s+)?",
     re.I,
 )
 _NOISE_RE = re.compile(
@@ -371,6 +371,12 @@ def scale_line(line: str, factor: float) -> str:
         return line
     amount = f"{a}-{b}" if b else a
     rest = fixed[m.end():]
+    alt = re.match(rf"^(\S+\s*/\s*)({_NUM})", rest)  # "1 kg / 2 lb"
+    if alt:
+        try:
+            rest = alt.group(1) + _fmt_number(_to_number(alt.group(2)) * factor) + rest[alt.end():]
+        except (ValueError, ZeroDivisionError):
+            pass
     sep = "" if re.match(r"^(g|kg|ml|l)\b", rest, re.I) else " "
     return f"{amount}{sep}{rest}".strip()
 
@@ -382,7 +388,12 @@ def shopping_item(line: str) -> tuple[str, bool]:
     """
     text = _fix_fractions(_clean(line))
     paren_size = re.search(rf"\(\s*({_NUM})\s*(g|kg|ml|l)\b[^)]*\)", text, re.I)
-    text = re.sub(r"\([^)]*\)", " ", text)  # "(about 2 cups)"
+    while True:  # "(about 2 cups)", nested "((ground beef) (Note 1))"
+        stripped = re.sub(r"\([^()]*\)", " ", text)
+        if stripped == text:
+            break
+        text = stripped
+    text = text.replace("(", " ").replace(")", " ")
     qty: float | None = None
     size = ""
     m = _AMOUNT_RE.match(text)
@@ -396,6 +407,11 @@ def shopping_item(line: str) -> tuple[str, bool]:
     if u:
         unit = u.group("u").lower()
         text = text[u.end():]
+        # "1 kg / 2 lb beef": drop the other measurement
+        alt = re.match(rf"^/\s*{_NUM}\s*", text)
+        if alt:
+            u_alt = _UNIT_RE.match(text[alt.end():])
+            text = text[alt.end() + (u_alt.end() if u_alt else 0):]
         if unit in SHOP_UNITS and qty:
             size = f"{_fmt_number(qty)}{SHOP_UNITS[unit]}"
         qty = None  # "2 cups" or "500 g": don't buy 2 or 500 of them
@@ -412,7 +428,7 @@ def shopping_item(line: str) -> tuple[str, bool]:
     # "onion, finely diced" -> "onion"; "or ..." alternatives dropped
     text = re.split(r",|;|\bor\b|\bplus\b|\bfor the\b", text, maxsplit=1, flags=re.I)[0]
     text = _NOISE_RE.sub(" ", text)
-    text = re.sub(r"^\s*(?:of|a|an|the)\s+", "", text, flags=re.I)
+    text = re.sub(r"^\s*(?:of|a|an|the|each)\s+", "", text, flags=re.I)
     text = re.sub(r"\s+", " ", text).strip(" .-*:")
     if not text:
         text = _clean(line)
@@ -421,7 +437,9 @@ def shopping_item(line: str) -> tuple[str, bool]:
         size = f"{_fmt_number(_to_number(paren_size.group(1)))}{SHOP_UNITS[paren_size.group(2).lower()]}"
     if size:
         name = f"{name} {size}"
-    include = text.lower() not in PANTRY and not re.fullmatch(r"(?:sea |kosher )?salt.*|.*\bto taste\b.*",
+    seasoning = set(re.findall(r"[a-z]+", text.lower())) <= {
+        "salt", "pepper", "black", "white", "and", "sea", "ground", "cracked", "kosher", "fresh", "flaky"}
+    include = not seasoning and text.lower() not in PANTRY and not re.fullmatch(r"(?:sea |kosher )?salt.*|.*\bto taste\b.*",
                                                                _clean(line).lower())
     singular = re.sub(r"(?:es|s)$", "", text.lower()) if text.lower().endswith(("oes", "ches", "shes")) \
         else re.sub(r"s$", "", text.lower())
@@ -524,17 +542,26 @@ class RecipeBook:
         data = await self._get_json(f"{MEALDB}/search.php?s={quote(query)}")
         meals = (data or {}).get("meals") or []
         results = [recipe_from_mealdb(m) for m in meals]
-        if len(results) < 6:
-            # "chicken" or "lamb mince": also try it as an ingredient.
-            ing = query.lower().replace(" ", "_")
-            data = await self._get_json(f"{MEALDB}/filter.php?i={quote(ing)}")
+        if len(results) < 8:
+            # "chicken" or "chicken curry": also look the words up as main ingredients,
+            # best name matches first.
+            words = [w for w in re.findall(r"[a-z]+", query.lower()) if len(w) > 2]
             have = {r["online_id"] for r in results}
-            for m in ((data or {}).get("meals") or [])[:24]:
-                oid = f"mealdb:{m.get('idMeal')}"
-                if oid not in have:
-                    results.append({"online_id": oid, "name": m.get("strMeal", ""), "image": m.get("strMealThumb", ""),
-                                    "partial": True, "source_name": "TheMealDB", "ingredients": [], "steps": [],
-                                    "tags": []})
+            extra: dict[str, tuple[int, dict[str, Any]]] = {}
+            for ing in dict.fromkeys([query.lower().replace(" ", "_"), *words]):
+                data = await self._get_json(f"{MEALDB}/filter.php?i={quote(ing)}")
+                for m in (data or {}).get("meals") or []:
+                    oid = f"mealdb:{m.get('idMeal')}"
+                    name = (m.get("strMeal") or "").lower()
+                    score = sum(w in name for w in words)
+                    if oid in have or (len(words) > 1 and score == 0):
+                        continue
+                    if oid not in extra or extra[oid][0] < score:
+                        extra[oid] = (score, m)
+            for oid, (_score, m) in sorted(extra.items(), key=lambda kv: -kv[1][0])[:24]:
+                results.append({"online_id": oid, "name": m.get("strMeal", ""), "image": m.get("strMealThumb", ""),
+                                "partial": True, "source_name": "TheMealDB", "ingredients": [], "steps": [],
+                                "tags": []})
         saved = {r.get("online_id") for r in self.recipes.values()}
         for r in results:
             r["saved"] = r["online_id"] in saved

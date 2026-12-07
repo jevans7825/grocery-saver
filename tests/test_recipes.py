@@ -64,6 +64,14 @@ def test_helpers():
     assert shopping_item("Salt and pepper, to taste")[1] is False
     assert shopping_item("3 cloves garlic, crushed") == ("Garlic", True)
     assert shopping_item("250 ml milk") == ("Milk 250ml", True)
+    # Real lines from RecipeTin Eats
+    assert shopping_item("1 onion (, finely chopped (white, yellow or brown))") == ("Onion", True)
+    assert shopping_item("1 kg / 2 lb beef mince ((ground beef) (Note 1))") == ("Beef mince 1kg", True)
+    assert shopping_item("350g/ 12 oz fresh lasagna sheets ((or 250g/8oz dried) (Note 5))") == \
+        ("Fresh lasagna sheets 350g", True)
+    assert shopping_item("1/2 tsp EACH dried thyme and oregano") == ("Dried thyme and oregano", True)
+    assert shopping_item("1/2 tsp salt and black pepper")[1] is False
+    assert scale_line("1 kg / 2 lb beef mince", 2) == "2kg / 4 lb beef mince"
     n = normalise({"name": " Pav ", "ingredients": "4 egg whites\n\n1 cup sugar", "steps": "1. Whip\n2) Bake",
                    "tags": "Dessert, dessert, Xmas", "servings": "8"})
     assert n["ingredients"] == ["4 egg whites", "1 cup sugar"]
@@ -150,3 +158,23 @@ async def test_recipes_end_to_end(hass, hass_ws_client):
         await ws.send_json_auto_id({"type": "grocery_saver/recipes/list"})
         assert (await ws.receive_json())["result"]["recipes"] == []
         await hass.async_block_till_done(wait_background_tasks=True)
+
+
+async def test_online_search_ranks_words(hass):
+    from custom_components.grocery_saver.recipes import RecipeBook
+
+    book = RecipeBook(hass)
+    calls = []
+
+    async def fake(url):
+        calls.append(url)
+        if "search.php" in url:
+            return {"meals": None}
+        if url.endswith("i=chicken"):
+            return {"meals": [{"idMeal": "1", "strMeal": "Chicken Pie"}, {"idMeal": "2", "strMeal": "Chicken Curry"},
+                              {"idMeal": "3", "strMeal": "Roast"}]}
+        return {"meals": None}
+
+    with patch.object(book, "_get_json", fake):
+        res = await book.async_search_online("chicken curry")
+    assert [r["name"] for r in res] == ["Chicken Curry", "Chicken Pie"]
