@@ -109,3 +109,28 @@ async def test_dish_photo(hass, tmp_path):
     assert (tmp_path / "grocery_saver_photos" / res["url"].rsplit("/", 1)[1]).read_bytes() == jpeg
     with pytest.raises(RecipeError):
         await X.save_dish_photo(hass, base64.b64encode(b"<svg>" + b" " * 2000).decode())
+
+
+def test_parse_pasted_text():
+    text = open(__file__.replace("test_recipe_extras.py", "fixtures/google_ai_ribs.txt"), encoding="utf-8").read()
+    r = X.parse_pasted_text(text)
+    assert r["name"] == "Sticky BBQ pork ribs with corn on the cob and crispy thin hot chips"
+    assert r["servings"] == 4 and r["category"] == "Dinner"
+    assert "Pork Ribs & Glaze" not in r["ingredients"]
+    assert "1 tsp salt flakes" in r["ingredients"] and "½ tsp black pepper" in r["ingredients"]
+    assert r["ingredients"][9] == "1 tbsp apple cider vinegar"  # citations removed
+    assert len(r["steps"]) == 6 and r["steps"][0].startswith("Prep and slow-bake")
+    assert not any("http" in x or "Would you like" in x for x in r["ingredients"] + r["steps"])
+    from custom_components.grocery_saver.recipes import shopping_item
+    assert shopping_item(r["ingredients"][13])[0] == "Potatoes 1kg"
+    assert shopping_item(r["ingredients"][14])[0] == "Vegetable oil"
+
+
+def test_parse_pasted_text_plain():
+    r = X.parse_pasted_text("Pancakes\n\nIngredients:\n- 1 cup flour\n- 1 egg\n\nMethod:\n1. Mix.\n2. Fry.")
+    assert r["name"] == "Pancakes" and r["ingredients"] == ["1 cup flour", "1 egg"] and r["steps"] == ["Mix.", "Fry."]
+    import pytest
+
+    from custom_components.grocery_saver.recipes import RecipeError
+    with pytest.raises(RecipeError):
+        X.parse_pasted_text("just some words")

@@ -286,6 +286,12 @@ async def ws_scan(hass, connection, msg):
         connection.send_error(msg["id"], "recipe_error", str(err))
 
 
+@websocket_api.websocket_command({vol.Required("type"): "grocery_saver/recipes/parse_text", vol.Required("text"): str})
+@callback
+def ws_parse_text(hass, connection, msg):
+    _ws(hass, connection, msg, lambda: X.parse_pasted_text(msg["text"]))
+
+
 @websocket_api.websocket_command({vol.Required("type"): "grocery_saver/recipes/photo", vol.Required("image"): str})
 @websocket_api.async_response
 async def ws_photo(hass, connection, msg):
@@ -408,7 +414,7 @@ async def async_setup_recipes(hass: HomeAssistant) -> None:
     for cmd in (ws_list, ws_get, ws_save, ws_delete, ws_favourite, ws_search_online, ws_online_recipe,
                 ws_import_url, ws_shopping_preview, ws_add_to_list, ws_what_can_i_make, ws_plan, ws_plan_set,
                 ws_plan_fill, ws_plan_shopping, ws_surprise, ws_cooked, ws_rate, ws_recently_bought, ws_cost, ws_scan,
-                ws_photo):
+                ws_photo, ws_parse_text):
         websocket_api.async_register_command(hass, cmd)
     _register_services(hass)
     try:
