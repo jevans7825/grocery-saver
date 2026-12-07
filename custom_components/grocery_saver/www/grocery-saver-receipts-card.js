@@ -63,6 +63,10 @@
   td:first-child { white-space:normal; }
   td .sm { font-size:11px; color: var(--secondary-text-color); white-space:normal; }
   td.win { color: var(--success-color, #2f9e44); font-weight:700; }
+  td[data-toggle] { cursor:pointer; }
+  td.maybe { color: var(--secondary-text-color); font-style: italic; }
+  td .sm { max-width: 120px; margin-left:auto; }
+  td:first-child .sm { max-width:none; margin-left:0; }
   .pick { width:18px; height:18px; accent-color: var(--gs-accent); vertical-align:-3px; margin-right:6px; }
   .bar { display:flex; gap:8px; flex-wrap:wrap; margin-top:12px; }
   .photo { width:100%; border-radius:12px; margin-top:10px; }
@@ -222,7 +226,7 @@
         const more = v.difference >= 0;
         return `<div class="vd" style="border-color:${COLOURS[k] || "#999"}">
           ${more ? "✅" : "⚠️"} <b>${esc(v.name)}</b> would have cost <b class="${more ? "good" : "bad"}">${money(Math.abs(v.difference))} ${more ? "more" : "less"}</b>
-          <div class="muted">${v.count} items matched: ${money(v.would_cost)} there vs ${money(v.you_paid)} you paid</div></div>`;
+          <div class="muted">Same products only: ${v.count} item${v.count === 1 ? "" : "s"}, ${money(v.would_cost)} there vs ${money(v.you_paid)} you paid${sum.unsure ? ` · ${sum.unsure} unsure not counted` : ""}</div></div>`;
       }).join("");
       const cheaper = (sum.cheaper_elsewhere || []).slice(0, 5).map((c) => `${esc(c.name)} (${esc(c.store)}, save ${money(c.saving)})`).join(", ");
       let table;
@@ -238,9 +242,15 @@
           ${(r.items || []).map((it, i) => {
             const cells = stores.map((k) => {
               const o = (it.others || {})[k];
+              const m = (it.maybe || {})[k];
+              if (!o && m) {
+                return `<td class="maybe" data-toggle="${i}" data-store="${k}" title="${esc(m.name)}">${money(m.line)}?
+                  <div class="sm">${esc(m.excluded ? "not the same · tap to count" : (m.size_note || "maybe not the same"))}</div></td>`;
+              }
               if (!o) return `<td class="muted">${it.skipped ? "" : busy && it.others === undefined ? "…" : "–"}</td>`;
               const win = o.line < it.price - 0.05;
-              return `<td class="${win ? "win" : ""}" title="${esc(o.name)}">${money(o.line)}${o.similar || o.size_note ? `<div class="sm">${esc(o.size_note || "similar")}</div>` : ""}</td>`;
+              return `<td class="${win ? "win" : ""}" data-toggle="${i}" data-store="${k}" title="${esc(o.name)}">${money(o.line)}
+                <div class="sm">${esc(o.size_note ? o.size_note : o.name.length > 28 ? o.name.slice(0, 26) + "…" : o.name)}</div></td>`;
             }).join("");
             return `<tr><td><input type="checkbox" class="pick" data-pick="${i}" ${s.picked[i] ? "checked" : ""}>${it.qty > 1 ? it.qty + " × " : ""}${esc(it.name)}
               <div class="sm">${esc(it.text || "")}${it.skipped ? " · " + esc(it.skipped) : ""}</div></td><td>${money(it.price)}</td>${cells}</tr>`;
@@ -259,12 +269,13 @@
           ${s.editing
             ? `<button class="btn" data-save>Save and re-check</button><button class="btn ghost" data-cancel>Cancel</button>`
             : `<button class="btn small" data-add><ha-icon icon="mdi:cart-plus"></ha-icon>Add ticked to list</button>
+               <button class="btn ghost small" data-watchall><ha-icon icon="mdi:eye-plus-outline"></ha-icon>Watch all</button>
                <button class="btn ghost small" data-edit><ha-icon icon="mdi:pencil"></ha-icon>Fix items</button>
                <button class="btn ghost small" data-photo><ha-icon icon="mdi:image"></ha-icon>${s.showPhoto ? "Hide photo" : "Photo"}</button>
                <button class="btn ${s.confirmDelete ? "danger" : "ghost"} small" data-delete><ha-icon icon="mdi:delete"></ha-icon>${s.confirmDelete ? "Tap again to delete" : "Delete"}</button>`}
         </div>
         ${s.showPhoto && s.photo ? `<img class="photo" src="${s.photo}">` : ""}
-        <div class="muted" style="margin-top:10px">Prices are each store's online price now. Green = cheaper than you paid. Items sold by weight are only compared when the weight is on the receipt.</div>`;
+        <div class="muted" style="margin-top:10px">Prices are each store's online price now. Green = cheaper than you paid. Grey "?" = not sure it's the same product, so it isn't counted; tap a price to count it or to mark it "not the same". Items sold by weight are only compared when the weight is on the receipt.</div>`;
     }
 
     render() {
@@ -286,6 +297,18 @@
       on("[data-save]", () => this.saveEdit());
       on("[data-add]", () => this.addPicked());
       on("[data-delete]", () => this.deleteReceipt());
+      on("[data-watchall]", async () => {
+        const r = await this.ws("watch", { receipt_id: this.s.receipt.id });
+        const n = (r.added || []).length;
+        this.toast(n ? `Watching ${n} more item${n === 1 ? "" : "s"}. Deals show on the Groceries page.` : "Already watching all of these");
+      });
+      on("[data-toggle]", async (e) => {
+        const el = e.currentTarget;
+        try {
+          const r = await this.ws("toggle_match", { receipt_id: this.s.receipt.id, index: Number(el.dataset.toggle), store: el.dataset.store });
+          this.set({ receipt: r });
+        } catch (err) { this.toast(err.message || String(err)); }
+      });
       on("[data-photo]", () => { if (!this.s.photo) this.open(this.s.receipt.id, true).then(() => this.set({ showPhoto: true })); else this.set({ showPhoto: !this.s.showPhoto }); });
       this.shadowRoot.querySelectorAll("[data-pick]").forEach((el) =>
         el.addEventListener("change", () => { this.s.picked[el.dataset.pick] = el.checked; }));

@@ -78,6 +78,30 @@ async def ws_update(hass, connection, msg) -> None:
     await _run(connection, msg, get_receipts(hass).async_update(msg["receipt_id"], changes))
 
 
+@websocket_api.websocket_command({vol.Required("type"): "grocery_saver/receipts/toggle_match", vol.Required("receipt_id"): str,
+                                  vol.Required("index"): int, vol.Required("store"): str})
+@websocket_api.async_response
+async def ws_toggle(hass, connection, msg) -> None:
+    await _run(connection, msg, get_receipts(hass).async_toggle_match(msg["receipt_id"], msg["index"], msg["store"]))
+
+
+@websocket_api.websocket_command({vol.Required("type"): "grocery_saver/receipts/watch", vol.Required("receipt_id"): str})
+@websocket_api.async_response
+async def ws_watch(hass, connection, msg) -> None:
+    """Watch every item on a receipt (they're things you buy)."""
+    async def _w():
+        book = get_receipts(hass)
+        r = book.get(msg["receipt_id"])
+        coord = book.coordinator
+        added = [n for n in (book._bought_name(it) for it in r["items"] if not it.get("by_weight"))
+                 if coord.watch_add(n, price_now=False)]
+        if added:
+            from .compare import parse_item
+            hass.async_create_task(coord.async_price_watch(only=[parse_item(n).query.lower() for n in added]))
+        return {"added": added}
+    await _run(connection, msg, _w())
+
+
 @websocket_api.websocket_command({vol.Required("type"): "grocery_saver/receipts/delete", vol.Required("receipt_id"): str})
 @websocket_api.async_response
 async def ws_delete(hass, connection, msg) -> None:
@@ -113,7 +137,7 @@ async def _register_card(hass: HomeAssistant) -> None:
 
 def async_setup_receipt_commands(hass: HomeAssistant) -> None:
     """Websocket commands and services (once per HA start)."""
-    for cmd in (ws_list, ws_get, ws_scan, ws_update, ws_delete, ws_to_list):
+    for cmd in (ws_list, ws_get, ws_scan, ws_update, ws_delete, ws_to_list, ws_toggle, ws_watch):
         websocket_api.async_register_command(hass, cmd)
 
     async def _scan_file(call: ServiceCall) -> ServiceResponse:

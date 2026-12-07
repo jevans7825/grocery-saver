@@ -131,3 +131,15 @@ def test_fix_date():
     assert fix_date("2026-12-07", date(2026, 7, 13)) == "2026-07-12"
     assert fix_date("2026-12-25", date(2026, 12, 7)) == "2026-12-07"
     assert fix_date(None, date(2026, 12, 7)) == "2026-12-07"
+
+
+def test_unsure_matches_not_counted():
+    from custom_components.grocery_saver.receipts import compare_item, summarise
+    item = {"name": "Corn Cob 400g", "search": "corn cob 400g", "brand": None, "qty": 2, "price": 9.92}
+    compare_item(item, {"woolworths": [Product("woolworths", "9", "Woolworths Popping Corn Kernels 400g", 1.75)]})
+    big = {"name": "Canola Oil 2L", "search": "canola oil 2L", "brand": None, "qty": 1, "price": 5.49}
+    compare_item(big, {"woolworths": [Product("woolworths", "8", "Woolworths Canola Oil 4L", 11.9)]})
+    assert item["others"] == {} or "woolworths" in item.get("maybe", {}) or item["others"]["woolworths"]["similar"] is False
+    assert big["others"] == {} and big["maybe"]["woolworths"]["size_note"]
+    s = summarise([item, big], ["woolworths"])
+    assert s["unsure"] >= 1

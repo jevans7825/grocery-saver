@@ -33,6 +33,7 @@ PROMPT = """Read this supermarket receipt photo. Reply with JSON only (no prose,
             "sold_by_weight": true if priced per kg (meat, loose fruit), "weight_kg": weight if printed else null}]}
 Rules: expand abbreviations (e.g. "Bf Sctch Fillet CW" = beef scotch fillet, "I/C B/R Van R/F 2L" = reduced fat vanilla ice cream 2L).
 Combine identical lines into one item with qty and the summed price. Apply discount lines to the item above them.
+Use Australian supermarket wording and spelling in "search" (broccolini not baby broccoli, favourites not favorites, chips not crisps).
 Dates on Australian receipts are day/month/year (07/12/26 = 2026-12-07).
 Leave out subtotal, total, GST, payment, card, change, rounding and loyalty lines. Prices are in dollars."""
 
@@ -161,6 +162,7 @@ def summarise(items: list[dict[str, Any]], stores: list[str]) -> dict[str, Any]:
                                 "would_cost": round(v["total"], 2), "you_paid": round(v["paid"], 2),
                                 "difference": round(v["total"] - v["paid"], 2)}
     out["matched"] = sum(1 for it in items if it.get("others"))
+    out["unsure"] = sum(1 for it in items if not it.get("others") and it.get("maybe"))
     out["paid"] = round(sum(it["price"] for it in items if it.get("others")), 2)
     cheaper = [it for it in items if it.get("cheaper_at")]
     out["cheaper_elsewhere"] = [{"name": it["name"], "store": it["cheaper_at"], "saving": it["saving"]}
@@ -168,9 +170,29 @@ def summarise(items: list[dict[str, Any]], stores: list[str]) -> dict[str, Any]:
     return out
 
 
+MAX_SIZE_RATIO = 2.0  # double (or half) the size or more is a different deal: unsure
+
+
+def confident(p) -> bool:
+    """Is this match good enough to count in a receipt comparison?"""
+    if p.similar:
+        return False  # loose match: not every word matched
+    if p.equiv:
+        ratio = p.price / p.equiv if p.equiv else 1
+        if not (1 / MAX_SIZE_RATIO < ratio < MAX_SIZE_RATIO):
+            return False
+    return True
+
+
 def compare_item(item: dict[str, Any], found: dict[str, list]) -> None:
-    """Fill item["others"] from search results at each other store."""
+    """Fill item["others"] from search results at each other store.
+
+    Only confident matches go in "others" (and count in the totals). Close-but-unsure
+    ones go in "maybe" so the card can show them without skewing the verdict.
+    """
     others: dict[str, Any] = {}
+    maybe: dict[str, Any] = {}
+    excluded = set(item.get("exclude") or [])
     q = query_for(item)
     weight = item.get("weight_kg")
     if item.get("by_weight") and not weight:
@@ -192,10 +214,15 @@ def compare_item(item: dict[str, Any], found: dict[str, list]) -> None:
             line = round(float(m.group(1)) * weight, 2)
         else:
             line = round(p.compare_price * item["qty"], 2)
-        others[store] = {"name": p.name, "price": p.price, "line": line, "unit": p.unit_price,
-                         "image": p.image, "url": p.url, "similar": p.similar, "size_note": p.size_note,
-                         "special": p.on_special}
+        entry = {"name": p.name, "price": p.price, "line": line, "unit": p.unit_price,
+                 "image": p.image, "url": p.url, "similar": p.similar, "size_note": p.size_note,
+                 "special": p.on_special}
+        if confident(p) and store not in excluded:
+            others[store] = entry
+        else:
+            maybe[store] = {**entry, "excluded": store in excluded}
     item["others"] = others
+    item["maybe"] = maybe
     best = min(others.items(), key=lambda kv: kv[1]["line"], default=None)
     if best and best[1]["line"] < item["price"] - 0.05:
         item["cheaper_at"] = STORE_NAMES.get(best[0], best[0])
@@ -251,6 +278,22 @@ class ReceiptBook:
         return [{k: r.get(k) for k in ("id", "store", "date", "total", "status", "image", "created", "error")}
                 | {"items": len(r.get("items", [])), "summary": r.get("summary")}
                 for r in sorted(self.receipts, key=lambda r: (r.get("date") or "", r["created"]), reverse=True)]
+
+    def last_paid(self) -> dict[str, dict[str, Any]]:
+        """Latest price paid per item (by search name), from scanned receipts."""
+        from .compare import parse_item
+
+        out: dict[str, dict[str, Any]] = {}
+        for r in sorted(self.receipts, key=lambda r: (r.get("date") or "", r["created"])):
+            if r.get("status") == "failed":
+                continue
+            for it in r.get("items", []):
+                if it.get("by_weight"):
+                    continue
+                each = round(it["price"] / max(1, it["qty"]), 2)
+                for name in {self._bought_name(it), it["name"], query_for(it)}:
+                    out[parse_item(name).query.lower()] = {"price": each, "store": r.get("store"), "date": r.get("date")}
+        return out
 
     def month_spend(self, month: str) -> tuple[float, int]:
         rs = [r for r in self.receipts if (r.get("date") or "")[:7] == month and r.get("status") != "failed"]
@@ -354,6 +397,7 @@ class ReceiptBook:
             receipt["bought"].append(name)
         self.coordinator._save()
         self.coordinator._list_changed_cb()
+        self.coordinator._watch_changed()
 
     # ---------- comparing ----------
 
@@ -368,7 +412,13 @@ class ReceiptBook:
         try:
             for item in receipt["items"]:
                 q = query_for(item)
-                results = await asyncio.gather(*(coord._products(s, q, fails) for s in stores))
+                results = list(await asyncio.gather(*(coord._products(s, q, fails) for s in stores)))
+                # Nothing found with the short search words? Try the full name.
+                alt = item["name"]
+                if alt.lower() != q.lower():
+                    for idx, s in enumerate(stores):
+                        if not results[idx]:
+                            results[idx] = await coord._products(s, alt, fails)
                 compare_item(item, dict(zip(stores, results)))
                 self._changed()
             receipt["summary"] = summarise(receipt["items"], stores)
@@ -404,6 +454,31 @@ class ReceiptBook:
         self.hass.async_create_background_task(self.async_compare(rid), f"grocery_saver compare receipt {rid}")
         return r
 
+    async def async_toggle_match(self, rid: str, index: int, store: str) -> dict[str, Any]:
+        """Count / don't count one store's match for one item ("not the same product")."""
+        r = self.get(rid)
+        if not 0 <= index < len(r["items"]):
+            raise ReceiptError("No such item")
+        it = r["items"][index]
+        ex = set(it.get("exclude") or [])
+        if store in (it.get("others") or {}):
+            ex.add(store)
+            it.setdefault("maybe", {})[store] = {**it["others"].pop(store), "excluded": True}
+        elif store in (it.get("maybe") or {}):
+            ex.discard(store)
+            it.setdefault("others", {})[store] = {k: v for k, v in it["maybe"].pop(store).items() if k != "excluded"}
+        it["exclude"] = sorted(ex)
+        best = min(it["others"].items(), key=lambda kv: kv[1]["line"], default=None)
+        if best and best[1]["line"] < it["price"] - 0.05:
+            it["cheaper_at"], it["saving"] = STORE_NAMES.get(best[0], best[0]), round(it["price"] - best[1]["line"], 2)
+        else:
+            it.pop("cheaper_at", None)
+            it.pop("saving", None)
+        stores = [s for s in self.coordinator.stores if s != store_key(r.get("store"))]
+        r["summary"] = summarise(r["items"], stores)
+        self._changed()
+        return r
+
     async def async_delete(self, rid: str) -> None:
         from .compare import parse_item
 
@@ -419,6 +494,7 @@ class ReceiptBook:
                     self.coordinator.bought.pop(key, None)
         self.coordinator._save()
         self.coordinator._list_changed_cb()
+        self.coordinator._watch_changed()
         path = self._media_dir() / (r.get("image") or "")
         if r.get("image"):
             await self.hass.async_add_executor_job(lambda: path.unlink(missing_ok=True))

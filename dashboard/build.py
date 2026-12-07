@@ -272,6 +272,8 @@ def watch_row(n):
               const c = ({COLOURS_JS})[r.store] || 'inherit';
               let t = '<span style="color:' + c + ';font-weight:600">' + r.store + '</span>' + (r.unit ? ' · ' + r.unit : '');
               if (r.similar) t += ' · <span style="color:#e67700">' + (r.size_note || 'similar') + '</span>';
+              if (r.paid) {{ const d = new Date(r.paid.date + 'T12:00:00');
+                t += '<br>You paid $' + Number(r.paid.price).toFixed(2) + ' at ' + r.paid.store + ' on ' + d.toLocaleDateString(undefined, {{day: 'numeric', month: 'short'}}); }}
               if (r.saving) t += '<br><span style="color:#e8590c;font-weight:600">' + (r.verdict === 'great' ? '🔥 ' : '✓ ') + (r.reason || ('usually $' + Number(r.usual).toFixed(2))) + '</span>';
               return t; ]]]""",
             "price": f"[[[ const r = {r}; return r.price != null ? '$' + Number(r.price).toFixed(2) : ''; ]]]",

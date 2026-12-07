@@ -197,7 +197,8 @@ class GrocerySaverCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             cb()
         self._save()
 
-    def watch_add(self, summary: str, store: str | None = None, product_id: str | None = None) -> bool:
+    def watch_add(self, summary: str, store: str | None = None, product_id: str | None = None,
+                  price_now: bool = True) -> bool:
         summary = parse_item(summary).query  # quantities don't matter on a watch list
         if not summary or any(w["summary"].lower() == summary.lower() for w in self.watch):
             self._pin(summary, store, product_id)
@@ -206,7 +207,8 @@ class GrocerySaverCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._pin(summary, store, product_id)
         self._watch_changed()
         # Price the new item soon, without waiting for the night run.
-        self.hass.async_create_task(self.async_price_watch(only=[summary.lower()]))
+        if price_now:
+            self.hass.async_create_task(self.async_price_watch(only=[summary.lower()]))
         return True
 
     def watch_remove(self, uids: list[str]) -> None:
@@ -237,6 +239,7 @@ class GrocerySaverCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     def watch_view(self) -> list[dict[str, Any]]:
         """Watch list rows for the dashboard: deals first, then by name, not-found last."""
         rows = {r["item"].lower(): r for r in self.watch_result.get("rows", [])}
+        paid = self.receipts.last_paid() if self.receipts is not None else {}
         out = []
         for w in self.watch:
             r = rows.get(parse_item(w["summary"]).query.lower())
@@ -257,6 +260,7 @@ class GrocerySaverCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 "usual": (deal or {}).get("usual"), "saving": (deal or {}).get("saving"),
                 "reason": (deal or {}).get("reason"),
                 "prices": {s: round(e["price"], 2) for s, e in ((r or {}).get("prices") or {}).items()},
+                "paid": paid.get(parse_item(w["summary"]).query.lower()),
             })
         rank = {"great": 0, "good": 1}
         out.sort(key=lambda x: (rank.get(x["verdict"] if x.get("saving") is not None else "", 2),
