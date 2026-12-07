@@ -924,3 +924,121 @@ def _int(v: Any) -> int:
         return int(float(v))
     except (TypeError, ValueError):
         return 0
+
+
+# ---------------- per-phone shop view (any list, without switching the shown list) ----------------
+
+async def async_shop_view(coord: GrocerySaverCoordinator, list_key: str, user_id: str | None,
+                          shop_at: str = "") -> dict[str, Any]:
+    """One list, grouped by aisle and priced from the cache, for the shop card."""
+    try:
+        list_id = await coord.async_resolve_list(list_key, user_id)
+    except ValueError:
+        list_id = MAIN
+    entity = coord.list_entity(list_id)
+    raw = await coord._todo_items(entity)
+    open_items, seen = [], set()
+    done = 0
+    for it in raw:
+        summary = (it.get("summary") or "").strip()
+        if not summary:
+            continue
+        if it.get("status") == "completed":
+            done += 1
+        elif summary.lower() not in seen:
+            seen.add(summary.lower())
+            open_items.append({"uid": it.get("uid"), "summary": summary})
+    # Price from what's cached (no store calls here); anything new is priced in the background.
+    items: list[ListItem] = []
+    matches: dict[str, dict[str, Product | None]] = {}
+    missing: list[str] = []
+    for it in open_items:
+        item = parse_item(it["summary"], None, it["uid"])
+        for key in (it["summary"].lower(), item.query.lower()):
+            for store, pid in coord._pins.get(key, {}).items():
+                item.pins.setdefault(store, pid)
+        items.append(item)
+        per: dict[str, Product | None] = {}
+        for s in coord.stores:
+            hit = coord._cache[s].get(item.query.lower())
+            if hit is None:
+                missing.append(item.query)
+            per[s] = pick_product(item, [Product(**p) for p in hit["products"]], s) if hit else None
+        matches[item.raw] = per
+    basket = build_basket(items, matches, coord.stores)
+    rows = shopping.build_view(open_items, coord.meta, basket.get("rows"), "aisle", STORE_NAMES)
+    here = [r for r in rows if not shop_at or r["store"] in (shop_at, None)]
+    out_rows, last = [], None
+    for r in here:
+        out_rows.append({**r, "header": r["group"] != last})
+        last = r["group"]
+    elsewhere = [{"name": r["name"], "qty": r["qty"], "store": r["store"], "price": r["price"]}
+                 for r in rows if shop_at and r["store"] not in (shop_at, None)]
+    if missing:
+        coord.hass.async_create_task(_price_missing(coord, sorted(set(missing))))
+    on_list = {r["name"].lower() for r in rows}
+    x = coord.book.get(list_id) or {}
+    priced = [r["price"] for r in out_rows if r.get("price") is not None]
+    best = None
+    totals = {s: t for s, t in (basket.get("store_totals") or {}).items() if t}
+    if totals and basket.get("items_priced"):
+        best = STORE_NAMES.get(min(totals, key=totals.get))
+    return {
+        "list": {"key": list_id, "name": coord.list_name(list_id), "owner": x.get("owner", "")},
+        "lists": coord.lists_view(), "rows": out_rows, "elsewhere": elsewhere, "shop_at": shop_at or None,
+        "count": len(out_rows), "estimate": round(sum(priced), 2), "ticked": done,
+        "pricing": bool(missing), "suggestions": shopping.suggestions(coord.bought, on_list, 8),
+    }
+
+
+_PRICING: set[str] = set()
+
+
+async def _price_missing(coord: GrocerySaverCoordinator, queries: list[str]) -> None:
+    todo = [q for q in queries if q.lower() not in _PRICING]
+    if not todo:
+        return
+    _PRICING.update(q.lower() for q in todo)
+    try:
+        fails = {s: 0 for s in coord.stores}
+        for q in todo[:25]:
+            await asyncio.gather(*(coord._products(s, q, fails) for s in coord.stores))
+        coord._save()
+    finally:
+        _PRICING.difference_update(q.lower() for q in todo)
+    coord._list_changed_cb()
+
+
+async def async_shop_tick(coord: GrocerySaverCoordinator, list_key: str, uid: str, done: bool = True) -> None:
+    list_id = await coord.async_resolve_list(list_key)
+    entity = coord.list_entity(list_id)
+    items = await coord._todo_items(entity)
+    it = next((i for i in items if i.get("uid") == uid), None)
+    if it is None:
+        raise ValueError("That item isn't on the list any more")
+    await coord.hass.services.async_call(
+        "todo", "update_item", {"entity_id": entity, "item": uid, "status": "completed" if done else "needs_action"},
+        blocking=True)
+    today = dt_util.now().date().isoformat()
+    if done:
+        shopping.record_bought(coord.bought, it["summary"], today, uid)
+    else:
+        b = coord.bought.get(parse_item(it["summary"]).query.lower())
+        if b and b["count"] > 0 and uid in b.get("uids", []):
+            b["count"] -= 1
+            b["uids"].remove(uid)
+    coord._save()
+    if list_id == coord.active_list:
+        await coord.async_update_list_view()
+    else:
+        coord._list_changed_cb()
+
+
+async def async_shop_clear(coord: GrocerySaverCoordinator, list_key: str) -> None:
+    list_id = await coord.async_resolve_list(list_key)
+    await coord.hass.services.async_call(
+        "todo", "remove_completed_items", {"entity_id": coord.list_entity(list_id)}, blocking=True)
+    if list_id == coord.active_list:
+        await coord.async_update_list_view()
+    else:
+        coord._list_changed_cb()

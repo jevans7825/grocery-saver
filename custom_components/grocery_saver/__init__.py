@@ -14,6 +14,7 @@ from homeassistant.helpers.event import async_track_time_change
 from .const import DOMAIN, SERVICE_ADD_RESULT, SERVICE_REFRESH, SERVICE_SEARCH
 from .coordinator import GrocerySaverCoordinator
 from .recipe_api import async_setup_recipes
+from .shop_api import async_register_shop_card, async_setup_shop_commands
 from .receipt_api import async_setup_receipt_commands, async_setup_receipts_entry
 
 PLATFORMS = [Platform.CALENDAR, Platform.NUMBER, Platform.SELECT, Platform.SENSOR, Platform.TEXT, Platform.TODO]
@@ -172,6 +173,7 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
 
     await async_setup_recipes(hass)
     async_setup_receipt_commands(hass)
+    async_setup_shop_commands(hass)
     return True
 
 
@@ -184,6 +186,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     entry.async_on_unload(coordinator.async_stop_listening)
     entry.async_on_unload(entry.add_update_listener(_reload))
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+    await async_register_shop_card(hass)
     # Pricing a long list for the first time takes minutes (stores are paced),
     # so don't hold up Home Assistant's startup for it.
     entry.async_create_background_task(hass, coordinator.async_update_list_view(), f"{DOMAIN} list view")

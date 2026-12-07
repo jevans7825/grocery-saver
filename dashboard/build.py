@@ -823,7 +823,15 @@ def big_pill(icon, name, action, data=None, extra=None):
     return {**c, **(extra or {})}
 
 
+# Each phone picks its own list and store (kept in the browser), so two people can
+# shop from different lists at once. The old entity-based shop view is shop_view_global.
 shop_view = {
+    "title": "Shop", "path": "shop", "icon": "mdi:cart-outline", "type": "sections", "max_columns": 1,
+    "sections": [{"type": "grid", "cards": [{"type": "custom:grocery-saver-shop-card",
+                                             "grid_options": {"columns": "full"}}]}],
+}
+
+shop_view_global = {
     "title": "Shop", "path": "shop", "icon": "mdi:cart-outline", "type": "sections", "max_columns": 1,
     "sections": [{"type": "grid", "cards": [
         list_chips,
