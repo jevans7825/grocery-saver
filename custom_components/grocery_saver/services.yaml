@@ -213,3 +213,15 @@ what_can_i_make:
       default: true
       selector:
         boolean:
+meal_plan_to_shopping_list:
+  fields:
+    start:
+      example: "2026-12-07"
+      selector:
+        date:
+    days:
+      default: 7
+      selector:
+        number:
+          min: 1
+          max: 35

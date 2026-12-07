@@ -16,7 +16,7 @@ from .coordinator import GrocerySaverCoordinator
 from .recipe_api import async_setup_recipes
 from .receipt_api import async_setup_receipt_commands, async_setup_receipts_entry
 
-PLATFORMS = [Platform.SELECT, Platform.SENSOR, Platform.TEXT, Platform.TODO]
+PLATFORMS = [Platform.CALENDAR, Platform.SELECT, Platform.SENSOR, Platform.TEXT, Platform.TODO]
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 
 

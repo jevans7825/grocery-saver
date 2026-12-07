@@ -181,6 +181,106 @@ async def ws_add_to_list(hass, connection, msg):
         connection.send_error(msg["id"], "add_failed", str(err))
 
 
+# ------------------------------------------------------------ extras
+
+from . import recipe_extras as X  # noqa: E402
+
+
+def _coord_or_none(hass: HomeAssistant):
+    entries = hass.config_entries.async_loaded_entries(DOMAIN)
+    return entries[0].runtime_data if entries else None
+
+
+@websocket_api.websocket_command({vol.Required("type"): "grocery_saver/recipes/plan",
+                                  vol.Required("start"): str, vol.Optional("days", default=7): vol.All(int, vol.Range(1, 35))})
+@callback
+def ws_plan(hass, connection, msg):
+    _ws(hass, connection, msg, lambda: {"days": X.plan_range(get_book(hass), msg["start"], msg["days"])})
+
+
+@websocket_api.websocket_command({vol.Required("type"): "grocery_saver/recipes/plan_set",
+                                  vol.Required("date"): str, vol.Required("meal"): str,
+                                  vol.Optional("recipe_id"): vol.Any(None, str),
+                                  vol.Optional("servings"): vol.Any(None, int), vol.Optional("note"): vol.Any(None, str)})
+@callback
+def ws_plan_set(hass, connection, msg):
+    def _do():
+        X.plan_set(get_book(hass), msg["date"], msg["meal"], msg.get("recipe_id"), msg.get("servings"), msg.get("note"))
+        return {"ok": True}
+    _ws(hass, connection, msg, _do)
+
+
+@websocket_api.websocket_command({vol.Required("type"): "grocery_saver/recipes/plan_fill",
+                                  vol.Required("start"): str, vol.Optional("days", default=7): int,
+                                  vol.Optional("meal", default="Dinner"): str})
+@callback
+def ws_plan_fill(hass, connection, msg):
+    _ws(hass, connection, msg, lambda: {"filled": X.plan_fill(get_book(hass), msg["start"], msg["days"], msg["meal"].title())})
+
+
+@websocket_api.websocket_command({vol.Required("type"): "grocery_saver/recipes/plan_shopping",
+                                  vol.Required("start"): str, vol.Optional("days", default=7): int})
+@callback
+def ws_plan_shopping(hass, connection, msg):
+    _ws(hass, connection, msg, lambda: {"items": X.plan_shopping(get_book(hass), msg["start"], msg["days"])})
+
+
+@websocket_api.websocket_command({vol.Required("type"): "grocery_saver/recipes/surprise",
+                                  vol.Optional("category"): vol.Any(None, str)})
+@callback
+def ws_surprise(hass, connection, msg):
+    from .recipes import _category_filter
+
+    def _do():
+        pick = X.surprise(get_book(hass), _category_filter(msg.get("category")))
+        if not pick:
+            raise RecipeError("No saved recipes to pick from yet")
+        return pick
+    _ws(hass, connection, msg, _do)
+
+
+@websocket_api.websocket_command({vol.Required("type"): "grocery_saver/recipes/cooked", vol.Required("recipe_id"): str,
+                                  vol.Optional("rating"): vol.Any(None, vol.All(int, vol.Range(1, 5))),
+                                  vol.Optional("note"): vol.Any(None, str)})
+@callback
+def ws_cooked(hass, connection, msg):
+    _ws(hass, connection, msg, lambda: X.cooked(get_book(hass), msg["recipe_id"], msg.get("rating"), msg.get("note")))
+
+
+@websocket_api.websocket_command({vol.Required("type"): "grocery_saver/recipes/rate", vol.Required("recipe_id"): str,
+                                  vol.Required("rating"): vol.All(int, vol.Range(0, 5))})
+@callback
+def ws_rate(hass, connection, msg):
+    _ws(hass, connection, msg, lambda: X.rate(get_book(hass), msg["recipe_id"], msg["rating"]))
+
+
+@websocket_api.websocket_command({vol.Required("type"): "grocery_saver/recipes/recently_bought",
+                                  vol.Optional("days", default=14): vol.All(int, vol.Range(1, 90))})
+@callback
+def ws_recently_bought(hass, connection, msg):
+    _ws(hass, connection, msg, lambda: {"items": X.recently_bought(_coord_or_none(hass), msg["days"])})
+
+
+@websocket_api.websocket_command({vol.Required("type"): "grocery_saver/recipes/cost", vol.Required("recipe"): dict,
+                                  vol.Optional("servings"): vol.Any(None, int)})
+@websocket_api.async_response
+async def ws_cost(hass, connection, msg):
+    try:
+        connection.send_result(msg["id"], await X.estimate_cost(get_book(hass), _coord_or_none(hass), msg["recipe"],
+                                                                msg.get("servings")))
+    except RecipeError as err:
+        connection.send_error(msg["id"], "recipe_error", str(err))
+
+
+@websocket_api.websocket_command({vol.Required("type"): "grocery_saver/recipes/scan", vol.Required("image"): str})
+@websocket_api.async_response
+async def ws_scan(hass, connection, msg):
+    try:
+        connection.send_result(msg["id"], await X.scan_photo(hass, msg["image"]))
+    except RecipeError as err:
+        connection.send_error(msg["id"], "recipe_error", str(err))
+
+
 # -------------------------------------------------------------- services
 
 
@@ -232,6 +332,22 @@ def _register_services(hass: HomeAssistant) -> None:
             raise ServiceValidationError(str(err)) from err
         return res
 
+    async def _plan_to_list(call: ServiceCall) -> ServiceResponse:
+        from homeassistant.util import dt as dt_util
+
+        start = call.data.get("start") or dt_util.now().date().isoformat()
+        try:
+            rows = X.plan_shopping(book, str(start), call.data["days"])
+        except RecipeError as err:
+            raise ServiceValidationError(str(err)) from err
+        items = [r["item"] for r in rows if r["include"]]
+        return {**await add_to_shopping_list(hass, items, "Meal plan"), "items": items}
+
+    hass.services.async_register(
+        DOMAIN, "meal_plan_to_shopping_list", _plan_to_list,
+        schema=vol.Schema({vol.Optional("start"): cv.string,
+                           vol.Optional("days", default=7): vol.All(vol.Coerce(int), vol.Range(min=1, max=35))}),
+        supports_response=SupportsResponse.OPTIONAL)
     hass.services.async_register(
         DOMAIN, "what_can_i_make", _what,
         schema=vol.Schema({vol.Required("have"): vol.Any(cv.string, [cv.string]),
@@ -273,7 +389,8 @@ async def async_setup_recipes(hass: HomeAssistant) -> None:
     await book.async_load()
     hass.data[DATA_BOOK] = book
     for cmd in (ws_list, ws_get, ws_save, ws_delete, ws_favourite, ws_search_online, ws_online_recipe,
-                ws_import_url, ws_shopping_preview, ws_add_to_list, ws_what_can_i_make):
+                ws_import_url, ws_shopping_preview, ws_add_to_list, ws_what_can_i_make, ws_plan, ws_plan_set,
+                ws_plan_fill, ws_plan_shopping, ws_surprise, ws_cooked, ws_rate, ws_recently_bought, ws_cost, ws_scan):
         websocket_api.async_register_command(hass, cmd)
     _register_services(hass)
     try:

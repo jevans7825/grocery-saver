@@ -98,7 +98,7 @@ SOLD_EACH = {
 # Cooking measures: the amount means nothing at the shops, so it's dropped.
 COOK_UNITS = (
     "cups", "cup", "c", "tablespoons", "tablespoon", "tbsps", "tbsp", "tbs", "tbl", "tb", "teaspoons",
-    "teaspoon", "tsps", "tsp", "ts", "pinches", "pinch", "dashes", "dash", "handfuls", "handful",
+    "teaspoon", "tsps", "tsp", "ts", "tblsps", "tblsp", "tbls", "tbsp.", "dessertspoons", "dessertspoon", "pinches", "pinch", "dashes", "dash", "handfuls", "handful",
     "sprigs", "sprig", "cloves", "clove", "slices", "slice", "sticks", "stick", "knobs", "knob",
     "splash", "drizzle", "bunches", "bunch", "heads", "head", "stalks", "stalk", "leaves",
     "sheets", "sheet", "rashers", "rasher", "fillets", "fillet", "pieces", "piece", "lb", "lbs",
@@ -382,6 +382,13 @@ def _fmt_number(n: float) -> str:
     return f"{n:.1f}".rstrip("0").rstrip(".")
 
 
+def _size(n: float, unit: str) -> str:
+    """"1000g" -> "1kg", "1500ml" -> "1.5L"."""
+    if unit in ("g", "ml") and n >= 1000:
+        n, unit = n / 1000, "kg" if unit == "g" else "L"
+    return f"{round(n, 2):g}{unit}"
+
+
 def _fix_fractions(line: str) -> str:
     for ch, rep in UNICODE_FRACTIONS.items():
         line = re.sub(rf"(\d)\s*{ch}", rf"\1 {rep}", line).replace(ch, rep)
@@ -445,14 +452,14 @@ def shopping_item(line: str) -> tuple[str, bool]:
             u_alt = _UNIT_RE.match(text[alt.end():])
             text = text[alt.end() + (u_alt.end() if u_alt else 0):]
         if unit in SHOP_UNITS and qty:
-            size = f"{_fmt_number(qty)}{SHOP_UNITS[unit]}"
+            size = _size(qty, SHOP_UNITS[unit])
         qty = None  # "2 cups" or "500 g": don't buy 2 or 500 of them
     else:
         # "1 x 400g can tomatoes" / "2 (400g) tins"
         text = re.sub(r"^x\s+", "", text, flags=re.I)
         m2 = re.match(rf"^({_NUM})\s*(g|kg|ml|l|ltr)\b\.?\s*", text, re.I)
         if m2:
-            size = f"{_fmt_number(_to_number(m2.group(1)))}{SHOP_UNITS[m2.group(2).lower()]}"
+            size = _size(_to_number(m2.group(1)), SHOP_UNITS[m2.group(2).lower()])
             text = text[m2.end():]
             u2 = _UNIT_RE.match(text)
             if u2:
@@ -460,13 +467,13 @@ def shopping_item(line: str) -> tuple[str, bool]:
     # "onion, finely diced" -> "onion"; "or ..." alternatives dropped
     text = re.split(r",|;|\bor\b|\bplus\b|\bfor the\b", text, maxsplit=1, flags=re.I)[0]
     text = _NOISE_RE.sub(" ", text)
-    text = re.sub(r"^\s*(?:of|a|an|the|each)\s+", "", text, flags=re.I)
+    text = re.sub(r"^\s*(?:of|a|an|the|each|garnish|to garnish)\s+", "", text, flags=re.I)
     text = re.sub(r"\s+", " ", text).strip(" .-*:")
     if not text:
         text = _clean(line)
     name = text[:1].upper() + text[1:]
     if not size and paren_size:
-        size = f"{_fmt_number(_to_number(paren_size.group(1)))}{SHOP_UNITS[paren_size.group(2).lower()]}"
+        size = _size(_to_number(paren_size.group(1)), SHOP_UNITS[paren_size.group(2).lower()])
     if size:
         name = f"{name} {size}"
     seasoning = set(re.findall(r"[a-z]+", text.lower())) <= {
@@ -528,6 +535,7 @@ def _drop_qty(item: str) -> str:
 
 def _is_basic(item: str) -> bool:
     name = re.sub(r"\s+\d+(?:\.\d+)?(?:g|kg|ml|L)$", "", _drop_qty(item)).lower().strip()
+    name = re.sub(r"^(?:crushed|minced|chopped|garnish|fresh|freshly|dried|ground|grated)\s+", "", name)
     return name in BASICS or _stem(name) in BASICS
 
 
@@ -552,9 +560,12 @@ class RecipeBook:
         self.recipes: dict[str, dict[str, Any]] = {}
         self._listeners: list[Any] = []
         self._online_cache: dict[str, dict[str, Any]] = {}
+        # Meal plan: {"YYYY-MM-DD": {"Breakfast"|"Lunch"|"Dinner": {"recipe_id", "servings"}}}
+        self.plan: dict[str, dict[str, dict[str, Any]]] = {}
 
     async def async_load(self) -> None:
         data = await self._store.async_load() or {}
+        self.plan = data.get("plan", {})
         self.recipes = {r["id"]: r for r in data.get("recipes", []) if r.get("id")}
         missing = [r for r in self.recipes.values() if r.get("category") not in CATEGORIES]
         for r in missing:  # saved before categories existed
@@ -563,7 +574,7 @@ class RecipeBook:
             self._save()
 
     def _save(self) -> None:
-        self._store.async_delay_save(lambda: {"recipes": list(self.recipes.values())}, 5)
+        self._store.async_delay_save(lambda: {"recipes": list(self.recipes.values()), "plan": self.plan}, 5)
         for cb in list(self._listeners):
             cb()
 
@@ -577,6 +588,7 @@ class RecipeBook:
         for r in self.recipes.values():
             out.append({k: r.get(k) for k in (
                 "id", "name", "image", "family", "favourite", "author", "tags", "servings", "category",
+                "rating", "cooked_count", "last_cooked",
                 "prep_minutes", "cook_minutes", "source_name", "updated")}
                 | {"ingredient_count": len(r.get("ingredients", []))})
         out.sort(key=lambda r: (not r["favourite"], r["name"].lower()))

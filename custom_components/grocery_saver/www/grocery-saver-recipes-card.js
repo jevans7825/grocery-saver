@@ -9,6 +9,26 @@
   const mins = (m) => (!m ? "" : m < 60 ? `${m} min` : `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ""}`);
   const CATS = [["Breakfast", "🥞"], ["Lunch", "🥪"], ["Dinner", "🍲"], ["Dessert", "🍰"], ["Baking", "🧁"], ["Snacks", "🥨"], ["Sides", "🥗"], ["Drinks", "🥤"]];
   const catIcon = (c) => (CATS.find(([n]) => n === c) || [0, "🍽️"])[1];
+  const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  const monday = (d) => { const x = new Date(d); x.setHours(12, 0, 0, 0); x.setDate(x.getDate() - ((x.getDay() + 6) % 7)); return x; };
+  const addDays = (d, n) => { const x = new Date(d); x.setDate(x.getDate() + n); return x; };
+  const money = (n) => (n == null ? "" : `$${Number(n).toFixed(2)}`);
+  const stars = (n, attr) => [1, 2, 3, 4, 5].map((i) => `<span class="star ${i <= (n || 0) ? "on" : ""}" ${attr ? `${attr}="${i}"` : ""}>★</span>`).join("");
+  const MEALS = [["Breakfast", "🥞"], ["Lunch", "🥪"], ["Dinner", "🍲"]];
+  // "bake for 40 minutes", "simmer 1-2 hours", "rest 10 mins"
+  const timersIn = (text) => {
+    const out = [];
+    const re = /(\d+(?:\.\d+)?)(?:\s*(?:-|–|to)\s*(\d+(?:\.\d+)?))?\s*(hours?|hrs?|minutes?|mins?)\b/gi;
+    let m;
+    while ((m = re.exec(text))) {
+      const n = Number(m[2] || m[1]);
+      const secs = /^h/i.test(m[3]) ? n * 3600 : n * 60;
+      if (secs > 0 && secs <= 12 * 3600 && !out.some((t) => t.secs === secs)) out.push({ secs, label: m[0] });
+    }
+    return out;
+  };
+  const clock = (secs) => { secs = Math.max(0, Math.round(secs)); const h = Math.floor(secs / 3600); const m = Math.floor((secs % 3600) / 60); const s2 = secs % 60;
+    return h ? `${h}:${String(m).padStart(2, "0")}:${String(s2).padStart(2, "0")}` : `${m}:${String(s2).padStart(2, "0")}`; };
   const safeUrl = (u) => (/^https?:\/\//i.test(u || "") ? u : "");
 
   const CSS = `
@@ -82,6 +102,39 @@
   .toggle { display:flex; align-items:center; gap:8px; margin-top:12px; cursor:pointer; font-size:14px; }
   .toggle input { width:18px; height:18px; accent-color: var(--gs-accent); }
   a { color: var(--gs-accent); }
+  .star { font-size:22px; color: var(--divider-color); cursor:pointer; padding:0 1px; }
+  .star.on { color:#ffb300; }
+  .stars.big .star { font-size:34px; }
+  .stars { margin:4px 0 6px; }
+  .log { padding:6px 0; border-bottom:1px solid var(--divider-color); }
+  .cost-row { display:flex; gap:8px; padding:4px 0; font-size:14px; border-bottom:1px solid var(--divider-color); }
+  .cost-row span:first-child { flex:1; }
+  .plan-nav { margin-bottom:6px; }
+  .week { display:grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap:10px; margin-top:12px; }
+  .day { background: var(--secondary-background-color); border-radius:12px; padding:8px; display:flex; flex-direction:column; gap:6px; }
+  .day.today { outline:2px solid var(--gs-accent); }
+  .dname { font-weight:700; font-size:14px; }
+  .slot { border-radius:10px; min-height:44px; display:flex; align-items:center; gap:8px; padding:4px; position:relative; cursor:pointer; }
+  .slot.empty { border:1px dashed var(--divider-color); justify-content:center; }
+  .slot.filled { background: var(--card-background-color); }
+  .slot .thumb { flex:0 0 40px; height:40px; border-radius:8px; background: var(--divider-color) center/cover; display:flex; align-items:center; justify-content:center; }
+  .slot .sname { font-size:13px; line-height:1.2; flex:1; padding-right:16px; }
+  .slot .x { position:absolute; top:2px; right:2px; border:0; background:none; cursor:pointer; color: var(--secondary-text-color); font-size:12px; }
+  .pick-list { max-height:260px; overflow:auto; margin-top:8px; }
+  .pick { padding:8px 6px; border-bottom:1px solid var(--divider-color); cursor:pointer; }
+  .pick:hover { background: var(--card-background-color); }
+  .cook { position:fixed; inset:0; z-index:9999; background: var(--card-background-color, #fff); color: var(--primary-text-color); display:flex; flex-direction:column; padding:16px 20px; box-sizing:border-box; }
+  .cook-top { display:flex; align-items:center; gap:10px; flex-wrap:wrap; font-size:18px; }
+  .cook-body { flex:1; display:flex; gap:24px; align-items:center; overflow:auto; }
+  .cook-step { font-size: clamp(22px, 4.2vw, 48px); line-height:1.35; flex:1; }
+  .cook-ing { flex:0 0 32%; font-size: clamp(14px, 1.8vw, 22px); line-height:1.5; max-height:100%; overflow:auto; border-right:1px solid var(--divider-color); padding-right:16px; }
+  .cook-nav { display:flex; gap:12px; justify-content:space-between; padding-top:10px; }
+  .btn.big { font-size:22px; padding:16px 30px; flex:1; }
+  .cook-timers { display:flex; gap:8px; flex-wrap:wrap; margin:10px 0; }
+  .ctimer { background: var(--secondary-background-color); border-radius:999px; padding:6px 12px; font-size:18px; }
+  .ctimer button { border:0; background:none; cursor:pointer; color: var(--secondary-text-color); }
+  .ctimer.ring { background:#e53935; color:#fff; animation: pulse 1s infinite; }
+  @keyframes pulse { 50% { opacity:.6; } }
   .back { cursor:pointer; color: var(--secondary-text-color); display:inline-flex; align-items:center; gap:4px; margin-bottom:8px; font-size:14px; }
   `;
 
@@ -96,6 +149,9 @@
         draft: null, toast: "", error: "", busy: false,
         haveText: localStorage.getItem("gs_recipes_have") || "", makeCat: "", basics: true, makeOnline: true,
         making: false, made: null, have: null,
+        weekStart: iso(monday(new Date())), plan: null, planBusy: false, picker: null, pickFilter: "",
+        weekList: null, cost: null, costing: false, cookedForm: false, planForm: false, scanning: false,
+        cook: null, timers: [],
       };
     }
 
@@ -106,6 +162,21 @@
     static getStubConfig() { return { title: "Recipes" }; }
     getCardSize() { return 8; }
     getGridOptions() { return { columns: "full", rows: "auto" }; }
+
+    connectedCallback() {
+      this._key = (e) => {
+        if (!this.s.cook) return;
+        if (e.key === "ArrowRight" || e.key === " ") { e.preventDefault(); this.cookGo(1); }
+        if (e.key === "ArrowLeft") this.cookGo(-1);
+        if (e.key === "Escape") this.cookClose();
+      };
+      window.addEventListener("keydown", this._key);
+    }
+
+    disconnectedCallback() {
+      window.removeEventListener("keydown", this._key);
+      clearInterval(this._tick);
+    }
 
     set hass(hass) {
       const first = !this._hass;
@@ -155,6 +226,7 @@
 
     async show(recipe, online) {
       this.s.done = {};
+      this.s.cost = null; this.s.cookedForm = false; this.s.planForm = false;
       this.s.servings = recipe.servings || null;
       this.set({ recipe, online, view: "detail" });
       await this.loadRows();
@@ -249,6 +321,8 @@
         <div class="box">
           <h3><ha-icon icon="mdi:fridge-outline"></ha-icon>What have you got?</h3>
           <textarea data-keep="have" data-input="haveText" style="min-height:70px" placeholder="chicken, potatoes, onion, rice, tomatoes">${esc(s.haveText)}</textarea>
+          <div class="actions" style="margin-top:6px"><button class="btn ghost" data-bought><ha-icon icon="mdi:cart-check"></ha-icon>Use what I've bought lately</button>
+            ${s.haveText ? `<button class="btn ghost" data-clear-have><ha-icon icon="mdi:close"></ha-icon>Clear</button>` : ""}</div>
           <div class="chips">${types.map(([v, l]) => `<button class="chip ${s.makeCat === v ? "on" : ""}" data-make-cat="${v}">${l}</button>`).join("")}</div>
           <label class="toggle"><input type="checkbox" data-basics ${s.basics ? "checked" : ""}> I have the basics (oil, butter, flour, sugar, eggs, milk, garlic, spices)</label>
           <label class="toggle"><input type="checkbox" data-online-toggle ${s.makeOnline ? "checked" : ""}> Also search online recipes</label>
@@ -315,12 +389,189 @@
       this.load();
     }
 
+    // ---------- cook mode: one big step at a time, with timers
     async cookMode() {
+      this.s.cook = { i: 0, showIng: false };
+      try { this._lock = await navigator.wakeLock.request("screen"); } catch (e) { this._lock = null; }
+      this.render();
+    }
+
+    async cookClose() {
+      this.s.cook = null;
+      if (this._lock) { try { await this._lock.release(); } catch (e) { /* already released */ } this._lock = null; }
+      this.render();
+    }
+
+    cookSteps() {
+      return (this.s.recipe?.steps || []).filter((st) => !(/:$/.test(st) && st.length < 60));
+    }
+
+    cookGo(delta) {
+      const n = this.cookSteps().length;
+      this.s.cook.i = Math.max(0, Math.min(n - 1, this.s.cook.i + delta));
+      this.render();
+    }
+
+    startTimer(secs, label) {
+      this.s.timers.push({ id: Math.random().toString(36).slice(2), end: Date.now() + secs * 1000, label, done: false });
+      this.tick();
+      this.render();
+    }
+
+    tick() {
+      clearInterval(this._tick);
+      if (!this.s.timers.length) return;
+      this._tick = setInterval(() => {
+        let changed = false;
+        for (const t of this.s.timers) {
+          const left = (t.end - Date.now()) / 1000;
+          const el = this.shadowRoot.querySelector(`[data-timer-left="${t.id}"]`);
+          if (el) el.textContent = t.done ? "Done!" : clock(left);
+          if (!t.done && left <= 0) { t.done = true; changed = true; this.alarm(t); }
+        }
+        if (changed) this.render();
+      }, 1000);
+    }
+
+    alarm(t) {
+      this.toast(`⏰ ${t.label} is up!`);
+      try { navigator.vibrate?.([400, 200, 400, 200, 400]); } catch (e) { /* no vibration */ }
       try {
-        if (this._lock) { await this._lock.release(); this._lock = null; this.toast("Screen can sleep again"); }
-        else { this._lock = await navigator.wakeLock.request("screen"); this.toast("👩‍🍳 Cook mode: screen stays on"); }
-        this.render();
-      } catch (e) { this.toast("This screen can't stay awake from the browser"); }
+        const ctx = new (window.AudioContext || window.webkitAudioContext)();
+        for (let i = 0; i < 6; i++) {
+          const o = ctx.createOscillator(); const g = ctx.createGain();
+          o.frequency.value = i % 2 ? 660 : 880; o.connect(g); g.connect(ctx.destination);
+          g.gain.setValueAtTime(0.25, ctx.currentTime + i * 0.35);
+          o.start(ctx.currentTime + i * 0.35); o.stop(ctx.currentTime + i * 0.35 + 0.25);
+        }
+      } catch (e) { /* no audio */ }
+    }
+
+    stopTimer(id) {
+      this.s.timers = this.s.timers.filter((t) => t.id !== id);
+      this.tick();
+      this.render();
+    }
+
+    // ---------- meal plan
+    async loadPlan() {
+      if (this._planLoading) return;
+      this._planLoading = true;
+      try {
+        const r = await this.ws("plan", { start: this.s.weekStart, days: 7 });
+        this.set({ plan: r.days });
+      } catch (e) { this.set({ plan: [], error: e.message || String(e) }); }
+      this._planLoading = false;
+    }
+
+    async planSet(date, meal, recipe_id, note) {
+      await this.ws("plan_set", { date, meal, recipe_id: recipe_id || null, note: note || null });
+      this.s.picker = null;
+      await this.loadPlan();
+    }
+
+    async planFill() {
+      this.set({ planBusy: true });
+      const r = await this.ws("plan_fill", { start: this.s.weekStart, days: 7, meal: "Dinner" });
+      this.toast(r.filled ? `🎲 Picked ${r.filled} dinner${r.filled > 1 ? "s" : ""}` : "No empty dinners to fill (or no dinner recipes saved yet)");
+      this.s.planBusy = false;
+      await this.loadPlan();
+    }
+
+    async weekToList() {
+      const r = await this.ws("plan_shopping", { start: this.s.weekStart, days: 7 });
+      this.set({ weekList: r.items });
+    }
+
+    async addWeek() {
+      const items = this.s.weekList.filter((x) => x.include).map((x) => x.item);
+      if (!items.length) return this.toast("Nothing ticked");
+      this.set({ planBusy: true });
+      try {
+        const res = await this.ws("add_to_list", { items, recipe_name: "Meal plan" });
+        this.toast(`🛒 Added ${res.added} to the shopping list${res.merged ? `, ${res.merged} already on it` : ""}`);
+        this.s.weekList = null;
+      } catch (e) { this.toast(e.message || String(e)); }
+      this.set({ planBusy: false });
+    }
+
+    async addToPlan() {
+      const root = this.shadowRoot;
+      const date = root.querySelector('[name="plan-date"]').value;
+      const meal = root.querySelector('[name="plan-meal"]').value;
+      if (!date) return this.toast("Pick a day");
+      await this.ws("plan_set", { date, meal, recipe_id: this.s.recipe.id });
+      this.toast(`📅 Planned for ${meal.toLowerCase()} on ${new Date(date + "T12:00").toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "short" })}`);
+      this.set({ planForm: false, plan: null });
+    }
+
+    // ---------- cost, cooking log, surprise
+    async workOutCost() {
+      this.set({ costing: true, cost: null });
+      try {
+        const cost = await this.ws("cost", { recipe: this.s.recipe, servings: this.s.servings || null });
+        this.set({ costing: false, cost });
+      } catch (e) { this.set({ costing: false }); this.toast(e.message || String(e)); }
+    }
+
+    async saveCooked() {
+      const root = this.shadowRoot;
+      const rating = Number(root.querySelector("[data-cooked-rating]")?.dataset.value || 0) || null;
+      const note = root.querySelector('[name="cooked-note"]')?.value || "";
+      const r = await this.ws("cooked", { recipe_id: this.s.recipe.id, rating, note });
+      this.toast("👩‍🍳 Nice! Logged it");
+      this.set({ recipe: r, cookedForm: false });
+      this.load();
+    }
+
+    async rate(n) {
+      const r = await this.ws("rate", { recipe_id: this.s.recipe.id, rating: n === this.s.recipe.rating ? 0 : n });
+      this.set({ recipe: r });
+      this.load();
+    }
+
+    async surpriseMe() {
+      try {
+        const cat = this.s.cat === "" ? null : this.s.cat;
+        const r = await this.ws("surprise", { category: cat });
+        this.toast(`🎲 How about ${r.name}?`);
+        await this.show(r, false);
+      } catch (e) { this.toast(e.message || String(e)); }
+    }
+
+    async fillFromBought() {
+      try {
+        const r = await this.ws("recently_bought", { days: 14 });
+        if (!r.items.length) return this.toast("Nothing bought in the last 2 weeks yet. Tick items off the list or scan receipts.");
+        const have = new Set(this.haveList().map((x) => x.toLowerCase()));
+        const add = r.items.filter((x) => !have.has(x.toLowerCase()));
+        this.set({ haveText: [...this.haveList(), ...add].join(", ") });
+        this.toast(`Added ${add.length} things you bought in the last 2 weeks`);
+      } catch (e) { this.toast(e.message || String(e)); }
+    }
+
+    // ---------- scan a photo
+    async scanPhoto(file) {
+      if (!file) return;
+      this.set({ scanning: true, error: "" });
+      try {
+        const image = await new Promise((resolve, reject) => {
+          const img = new Image();
+          img.onload = () => {
+            const scale = Math.min(1, 2000 / Math.max(img.width, img.height));
+            const c = document.createElement("canvas");
+            c.width = Math.round(img.width * scale); c.height = Math.round(img.height * scale);
+            c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+            resolve(c.toDataURL("image/jpeg", 0.85));
+          };
+          img.onerror = () => reject(new Error("Couldn't open that picture"));
+          img.src = URL.createObjectURL(file);
+        });
+        const recipe = await this.ws("scan", { image });
+        this.s.scanning = false;
+        this.edit(recipe);
+        this.toast("📷 Read it! Check it over, then Save");
+      } catch (e) { this.set({ scanning: false, error: e.message || String(e) }); }
     }
 
     // ------------------------------------------------------------ rendering
@@ -329,12 +580,13 @@
       if (!this.shadowRoot) return;
       const s = this.s;
       const c = this.config || {};
-      const tabs = [["list", "My recipes"], ["make", "What can I make?"], ["online", "Find recipes"], ["edit", "Add"]];
-      const active = s.view === "detail" ? (s.have ? "make" : s.online ? "online" : "list") : s.view;
+      const tabs = [["list", "My recipes"], ["plan", "Plan"], ["make", "What can I make?"], ["online", "Find recipes"], ["edit", "Add"]];
+      const active = s.view === "detail" ? (s.fromPlan ? "plan" : s.have ? "make" : s.online ? "online" : "list") : s.view;
       let body = "";
       if (s.view === "list") body = this.renderList();
       else if (s.view === "online") body = this.renderOnline();
       else if (s.view === "make") body = this.renderMake();
+      else if (s.view === "plan") body = this.renderPlan();
       else if (s.view === "detail") body = this.renderDetail();
       else if (s.view === "edit") body = this.renderEdit();
       const keep = this.shadowRoot.activeElement;
@@ -348,10 +600,11 @@
               <div class="title"><ha-icon icon="mdi:chef-hat"></ha-icon>${esc(c.title)}</div>
               <div class="tabs">${tabs.map(([v, l]) => `<button class="tab ${active === v ? "on" : ""}" data-tab="${v}">${l}</button>`).join("")}</div>
             </div>
-            ${s.error && !["edit", "online", "make"].includes(s.view) ? `<div class="err">${esc(s.error)}</div>` : ""}
+            ${s.error && !["edit", "online", "make", "plan"].includes(s.view) ? `<div class="err">${esc(s.error)}</div>` : ""}
             ${body}
             ${s.toast ? `<div class="toast">${esc(s.toast)}</div>` : ""}
           </div>
+          ${s.cook && s.recipe ? this.renderCook() : ""}
         </ha-card>`;
       this.bind();
       if (keepName) {
@@ -361,7 +614,7 @@
     }
 
     tile(r, online) {
-      const meta = [mins((r.prep_minutes || 0) + (r.cook_minutes || 0)), r.family ? (r.author ? `From ${r.author}` : "Family") : r.source_name]
+      const meta = [r.rating ? "★".repeat(r.rating) : "", mins((r.prep_minutes || 0) + (r.cook_minutes || 0)), r.family ? (r.author ? `From ${r.author}` : "Family") : r.source_name]
         .filter(Boolean).join(" · ");
       return `<div class="tile" data-${online ? "online" : "open"}="${esc(online ? r.online_id : r.id)}">
         <div class="pic" style="${safeUrl(r.image) ? `background-image:url('${esc(safeUrl(r.image))}')` : ""}">${safeUrl(r.image) ? "" : '<ha-icon icon="mdi:silverware-fork-knife"></ha-icon>'}</div>
@@ -388,7 +641,8 @@
       const count = (c) => s.recipes.filter((r) => r.category === c).length;
       const groups = CATS.map(([c]) => [c, list.filter((r) => r.category === c)]).filter(([, rs]) => rs.length);
       return `
-        <input data-keep="filter" data-input="filter" placeholder="Search my recipes, tags or who it's from" value="${esc(s.filter)}">
+        <div class="row"><input data-keep="filter" data-input="filter" placeholder="Search my recipes, tags or who it's from" value="${esc(s.filter)}">
+          <button class="btn ghost" data-surprise style="flex:0">🎲 Surprise me</button></div>
         <div class="chips">
           <button class="chip ${!s.cat ? "on" : ""}" data-cat="">All ${s.recipes.length}</button>
           ${CATS.filter(([c]) => count(c)).map(([c, i]) => `<button class="chip ${s.cat === c ? "on" : ""}" data-cat="${c}">${i} ${c} ${count(c)}</button>`).join("")}
@@ -447,15 +701,28 @@
           ${r.cook_minutes ? `<span><ha-icon icon="mdi:stove"></ha-icon>Cook ${mins(r.cook_minutes)}</span>` : ""}
           ${total && r.prep_minutes && r.cook_minutes ? `<span><ha-icon icon="mdi:clock-outline"></ha-icon>${mins(total)}</span>` : ""}
           ${(r.tags || []).length ? `<span><ha-icon icon="mdi:tag-outline"></ha-icon>${esc(r.tags.join(", "))}</span>` : ""}
+          ${r.cooked_count ? `<span>👩‍🍳 Cooked ${r.cooked_count}× · last ${esc(r.last_cooked || "")}</span>` : ""}
         </div>
+        ${!s.online ? `<div class="stars">${stars(r.rating, "data-rate")}</div>` : ""}
         <div class="actions">
           ${s.online ? `<button class="btn" data-save-online><ha-icon icon="mdi:content-save"></ha-icon>Save to my recipes</button>
             <button class="btn ghost" data-save-family><ha-icon icon="mdi:heart"></ha-icon>Save as family recipe</button>`
           : `<button class="btn ghost" data-edit><ha-icon icon="mdi:pencil"></ha-icon>Edit</button>
             <button class="btn ghost" data-fav><ha-icon icon="mdi:${r.favourite ? "star" : "star-outline"}"></ha-icon>${r.favourite ? "Favourite" : "Favourite"}</button>
-            <button class="btn ghost" data-cook><ha-icon icon="mdi:${this._lock ? "monitor-off" : "monitor"}"></ha-icon>${this._lock ? "Cook mode on" : "Cook mode"}</button>
+            <button class="btn" data-cook><ha-icon icon="mdi:chef-hat"></ha-icon>Start cooking</button>
+            <button class="btn ghost" data-cooked-open><ha-icon icon="mdi:check-circle-outline"></ha-icon>I cooked this</button>
+            <button class="btn ghost" data-plan-open><ha-icon icon="mdi:calendar-plus"></ha-icon>Add to plan</button>
             <button class="btn ghost" data-delete><ha-icon icon="mdi:delete-outline"></ha-icon>Delete</button>`}
+          ${s.online ? `<button class="btn ghost" data-cook><ha-icon icon="mdi:chef-hat"></ha-icon>Start cooking</button>` : ""}
         </div>
+        ${s.cookedForm ? `<div class="box"><h3>👩‍🍳 How was it?</h3>
+          <div class="stars big" data-cooked-rating data-value="${r.rating || 0}">${stars(r.rating, "data-cr")}</div>
+          <input name="cooked-note" placeholder="Notes for next time (optional): kids loved it, less chilli…">
+          <div class="actions"><button class="btn" data-cooked-save>Save</button><button class="btn ghost" data-cooked-cancel>Cancel</button></div></div>` : ""}
+        ${s.planForm ? `<div class="box"><h3>📅 Add to the meal plan</h3>
+          <div class="row"><input type="date" name="plan-date" value="${iso(new Date())}">
+          <select name="plan-meal">${MEALS.map(([m]) => `<option ${m === (["Breakfast", "Lunch"].includes(r.category) ? r.category : "Dinner") ? "selected" : ""}>${m}</option>`).join("")}</select></div>
+          <div class="actions"><button class="btn" data-plan-save>Add</button><button class="btn ghost" data-plan-cancel>Cancel</button></div></div>` : ""}
         <div class="cols">
           <div>
             <h3><ha-icon icon="mdi:format-list-checks"></ha-icon>Ingredients
@@ -468,13 +735,99 @@
               <div><div class="line">${esc(x.line)}</div>${x.have ? `<div class="item">✓ You have this</div>` : x.item.toLowerCase() !== x.line.toLowerCase() ? `<div class="item">🛒 ${esc(x.item)}</div>` : ""}</div></div>`).join("")}
             <div class="actions"><button class="btn" data-add ${s.busy ? "disabled" : ""}><ha-icon icon="mdi:cart-plus"></ha-icon>Add ${ticked} to shopping list</button></div>
             <div class="hint">Untick what you already have. Grocery Saver prices whatever you add.</div>
+            ${this.renderCost()}
           </div>
           <div>
             <h3><ha-icon icon="mdi:chef-hat"></ha-icon>Method</h3>
             ${steps || '<div class="sub">No steps written down yet.</div>'}
             ${r.notes ? `<h3><ha-icon icon="mdi:note-text-outline"></ha-icon>Notes</h3><div class="notes">${esc(r.notes)}</div>` : ""}
+            ${(r.cook_log || []).length ? `<h3><ha-icon icon="mdi:history"></ha-icon>Cooking notes</h3>${r.cook_log.map((l) =>
+              `<div class="log"><span class="sub">${esc(l.date)}${l.rating ? ` · ${"★".repeat(l.rating)}` : ""}</span><div>${esc(l.note)}</div></div>`).join("")}` : ""}
           </div>
         </div>`;
+    }
+
+    renderCost() {
+      const s = this.s;
+      const r = s.recipe;
+      const c = s.cost;
+      const saved = r.cost;
+      if (s.costing) return `<div class="box"><span class="spin"></span> Checking prices at the stores…</div>`;
+      if (c) {
+        const stores = Object.entries(c.stores || {}).filter(([, v]) => v.priced).map(([k, v]) =>
+          `${k[0].toUpperCase() + k.slice(1)} ${money(v.total)} (${v.priced}/${c.count})`).join(" · ");
+        return `<div class="box"><h3>💰 About ${money(c.total)}${c.per_serve ? ` · ${money(c.per_serve)} a serve` : ""}</h3>
+          ${c.items.map((i) => `<div class="cost-row"><span>${esc(i.item)}</span><span class="sub">${esc(i.store)}</span><b>${money(i.price)}</b></div>`).join("")}
+          ${c.unpriced.length ? `<div class="hint">Couldn't price: ${esc(c.unpriced.join(", "))}</div>` : ""}
+          <div class="hint">Cheapest store for each item, whole packs (you'll have leftovers of some).${stores ? ` By store: ${esc(stores)}.` : ""}</div></div>`;
+      }
+      return `<div class="actions"><button class="btn ghost" data-cost><ha-icon icon="mdi:currency-usd"></ha-icon>${saved ? `About ${money(saved.total)}${saved.per_serve ? ` (${money(saved.per_serve)}/serve)` : ""} · recheck` : "Work out the cost"}</button></div>`;
+    }
+
+    renderPlan() {
+      const s = this.s;
+      if (!s.plan) { setTimeout(() => this.loadPlan()); return `<div class="empty"><span class="spin"></span></div>`; }
+      const start = new Date(s.weekStart + "T12:00");
+      const today = iso(new Date());
+      const label = `${start.toLocaleDateString(undefined, { day: "numeric", month: "short" })} – ${addDays(start, 6).toLocaleDateString(undefined, { day: "numeric", month: "short" })}`;
+      const slot = (d, meal, icon) => {
+        const m = d.meals[meal];
+        if (m && m.recipe_id) return `<div class="slot filled" data-plan-open-recipe="${esc(m.recipe_id)}" data-plan-servings="${m.servings || ""}">
+          <div class="thumb" style="${safeUrl(m.image) ? `background-image:url('${esc(safeUrl(m.image))}')` : ""}">${safeUrl(m.image) ? "" : icon}</div>
+          <div class="sname">${esc(m.name)}</div><button class="x" data-plan-clear="${d.date}|${meal}">✕</button></div>`;
+        if (m && m.note) return `<div class="slot filled"><div class="thumb">${icon}</div><div class="sname">${esc(m.note)}</div><button class="x" data-plan-clear="${d.date}|${meal}">✕</button></div>`;
+        return `<div class="slot empty" data-plan-pick="${d.date}|${meal}"><span class="sub">${icon} + ${meal}</span></div>`;
+      };
+      const picker = s.picker ? (() => {
+        const [date, meal] = s.picker.split("|");
+        const f = s.pickFilter.toLowerCase();
+        const want = meal === "Breakfast" ? ["Breakfast", "Baking"] : meal === "Lunch" ? ["Lunch", "Dinner", "Sides", "Snacks"] : ["Dinner", "Lunch", "Sides"];
+        const list = s.recipes.filter((r) => !f || r.name.toLowerCase().includes(f))
+          .sort((a, b) => (want.includes(b.category) - want.includes(a.category)) || a.name.localeCompare(b.name));
+        return `<div class="box"><h3>${meal} on ${new Date(date + "T12:00").toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "short" })}</h3>
+          <div class="row"><input data-keep="pick" data-input="pickFilter" placeholder="Search my recipes" value="${esc(s.pickFilter)}">
+          <button class="btn ghost" data-pick-surprise style="flex:0">🎲</button><button class="btn ghost" data-pick-cancel style="flex:0">Cancel</button></div>
+          <div class="pick-list">${list.map((r) => `<div class="pick" data-pick-recipe="${esc(r.id)}">${catIcon(r.category)} ${esc(r.name)}${r.rating ? ` <span class="sub">${"★".repeat(r.rating)}</span>` : ""}</div>`).join("") || '<div class="sub">No saved recipes yet.</div>'}</div>
+          <div class="row" style="margin-top:8px"><input name="pick-note" placeholder="Or just a note: Takeaway, Leftovers, Out…"><button class="btn ghost" data-pick-note style="flex:0">Add note</button></div></div>`;
+      })() : "";
+      const week = s.weekList ? `<div class="box"><h3>🛒 This week's shopping</h3>
+          ${s.weekList.map((x, i) => `<div class="ing ${x.include ? "" : "off"}" data-week-ing="${i}"><input type="checkbox" ${x.include ? "checked" : ""} tabindex="-1">
+            <div><div class="line">${esc(x.item)}</div><div class="item">${esc(x.recipe)} · ${esc(new Date(x.date + "T12:00").toLocaleDateString(undefined, { weekday: "short" }))}</div></div></div>`).join("") || '<div class="sub">Nothing planned this week.</div>'}
+          <div class="actions"><button class="btn" data-week-add ${s.planBusy ? "disabled" : ""}><ha-icon icon="mdi:cart-plus"></ha-icon>Add ${s.weekList.filter((x) => x.include).length} to shopping list</button>
+          <button class="btn ghost" data-week-cancel>Close</button></div>
+          <div class="hint">The same item from different recipes is merged on the list.</div></div>` : "";
+      return `
+        <div class="row plan-nav"><button class="btn ghost" data-week="-7" style="flex:0">‹</button>
+          <div style="text-align:center"><b>${label}</b>${s.weekStart !== iso(monday(new Date())) ? ` · <a href="#" data-week="0">This week</a>` : ""}</div>
+          <button class="btn ghost" data-week="7" style="flex:0">›</button></div>
+        <div class="actions"><button class="btn ghost" data-plan-fill ${s.planBusy ? "disabled" : ""}>🎲 Fill empty dinners</button>
+          <button class="btn" data-week-list><ha-icon icon="mdi:cart-plus"></ha-icon>Shopping for the week</button></div>
+        ${picker}${week}
+        <div class="week">${s.plan.map((d) => `<div class="day ${d.date === today ? "today" : ""}">
+          <div class="dname">${new Date(d.date + "T12:00").toLocaleDateString(undefined, { weekday: "short", day: "numeric" })}${d.date === today ? " · today" : ""}</div>
+          ${MEALS.map(([m, i]) => slot(d, m, i)).join("")}</div>`).join("")}</div>`;
+    }
+
+    renderCook() {
+      const s = this.s;
+      const steps = this.cookSteps();
+      const i = s.cook.i;
+      const step = steps[i] || "No method written down for this recipe.";
+      const timers = timersIn(step);
+      return `<div class="cook">
+        <div class="cook-top"><b>${esc(s.recipe.name)}</b><span class="sub">Step ${Math.min(i + 1, steps.length)} of ${steps.length}</span>
+          <span style="flex:1"></span>
+          <button class="btn ghost" data-cook-ing>${s.cook.showIng ? "Hide" : "Show"} ingredients</button>
+          <button class="btn ghost" data-cook-close>✕ Done</button></div>
+        ${s.timers.length ? `<div class="cook-timers">${s.timers.map((t) => `<div class="ctimer ${t.done ? "ring" : ""}">⏱ ${esc(t.label)} <b data-timer-left="${t.id}">${t.done ? "Done!" : clock((t.end - Date.now()) / 1000)}</b> <button data-timer-stop="${t.id}">✕</button></div>`).join("")}</div>` : ""}
+        <div class="cook-body">
+          ${s.cook.showIng ? `<div class="cook-ing">${s.rows.map((x) => `<div>${esc(x.line)}</div>`).join("")}</div>` : ""}
+          <div class="cook-step">${esc(step)}</div>
+        </div>
+        ${timers.length ? `<div class="actions" style="justify-content:center">${timers.map((t) => `<button class="btn" data-timer-start="${t.secs}" data-timer-label="${esc(t.label)}">⏱ Start ${esc(t.label)} timer</button>`).join("")}</div>` : ""}
+        <div class="cook-nav"><button class="btn ghost big" data-cook-go="-1" ${i === 0 ? "disabled" : ""}>‹ Back</button>
+          <button class="btn big" data-cook-go="1" ${i >= steps.length - 1 ? "disabled" : ""}>Next ›</button></div>
+      </div>`;
     }
 
     renderEdit() {
@@ -483,7 +836,11 @@
       return `
         ${d.id ? `<div class="back" data-cancel-edit><ha-icon icon="mdi:arrow-left"></ha-icon>Cancel</div>` : ""}
         <h2>${d.id ? `Edit ${esc(d.name)}` : "Add a recipe"}</h2>
-        ${!d.id ? `<div class="hint">Type in a family recipe. To copy one from a website, use <a href="#" data-tab="online">Find recipes</a> and paste the link.</div>` : ""}
+        ${!d.id ? `<div class="box"><h3><ha-icon icon="mdi:camera"></ha-icon>Scan a recipe card or cookbook page</h3>
+          <div class="hint" style="margin-top:0">Take a photo and AI types it in for you to check.</div>
+          <div class="actions"><label class="btn" style="margin:0">${s.scanning ? '<span class="spin"></span> Reading…' : '<ha-icon icon="mdi:camera"></ha-icon>Take or choose a photo'}
+            <input type="file" accept="image/*" data-scan style="display:none"></label></div></div>
+          <div class="hint">Or type it in below. To copy one from a website, use <a href="#" data-tab="online">Find recipes</a> and paste the link.</div>` : ""}
         <label>Name</label><input name="name" value="${esc(d.name)}" placeholder="Nana's apple crumble">
         <div class="row">
           <div><label>Who it's from</label><input name="author" value="${esc(d.author)}" placeholder="Nana"></div>
@@ -516,12 +873,14 @@
         const v = el.dataset.tab;
         if (v === "edit") return this.edit(null);
         this.s.have = null;
+        if (v === "plan") this.s.plan = null;
+        this.s.fromPlan = false;
         this.set({ view: v, error: "" });
         if (v === "list") this.load();
       });
       on("[data-input]", (el) => {
         this.s[el.dataset.input] = el.value;
-        if (el.dataset.input === "filter") this.render();
+        if (el.dataset.input === "filter" || el.dataset.input === "pickFilter") this.render();
         if (el.dataset.input === "query" && !this.s.query) this.set({ results: [] });
       }, "input");
       on("[data-input=query]", (el, e) => { if (e.key === "Enter") this.search().then(() => this.set({ searchedFor: this.s.query })); }, "keydown");
@@ -532,7 +891,7 @@
       on("[data-online]", (el) => this.openOnline(this.s.results.find((r) => r.online_id === el.dataset.online)));
       on("[data-cat]", (el) => this.set({ cat: this.s.cat === el.dataset.cat ? "" : el.dataset.cat }));
       on("[data-family]", () => this.set({ onlyFamily: !this.s.onlyFamily }));
-      on("[data-back]", () => this.set({ view: this.s.have ? "make" : this.s.online ? "online" : "list", recipe: null }));
+      on("[data-back]", () => this.set({ view: this.s.fromPlan ? "plan" : this.s.have ? "make" : this.s.online ? "online" : "list", recipe: null, fromPlan: false }));
       on("[data-cancel-edit]", () => this.openSaved(this.s.draft.id));
       on("[data-ing]", (el) => {
         const row = this.s.rows[Number(el.dataset.ing)];
@@ -549,6 +908,72 @@
       });
       on("[data-add]", () => this.addToList());
       on("[data-make]", () => this.whatCanIMake());
+      on("[data-bought]", () => this.fillFromBought());
+      on("[data-clear-have]", () => this.set({ haveText: "", made: null }));
+      on("[data-surprise]", () => this.surpriseMe());
+      on("[data-rate]", (el) => this.rate(Number(el.dataset.rate)));
+      on("[data-cr]", (el) => {
+        const box = this.shadowRoot.querySelector("[data-cooked-rating]");
+        box.dataset.value = el.dataset.cr;
+        box.querySelectorAll(".star").forEach((st, k) => st.classList.toggle("on", k < Number(el.dataset.cr)));
+      });
+      on("[data-cooked-open]", () => this.set({ cookedForm: true, planForm: false }));
+      on("[data-cooked-cancel]", () => this.set({ cookedForm: false }));
+      on("[data-cooked-save]", () => this.saveCooked());
+      on("[data-plan-open]", () => this.set({ planForm: true, cookedForm: false }));
+      on("[data-plan-cancel]", () => this.set({ planForm: false }));
+      on("[data-plan-save]", () => this.addToPlan());
+      on("[data-cost]", () => this.workOutCost());
+      on("[data-scan]", (el) => this.scanPhoto(el.files && el.files[0]), "change");
+      on("[data-week]", (el, e) => {
+        e.preventDefault();
+        const d = Number(el.dataset.week);
+        this.s.weekStart = d ? iso(addDays(new Date(this.s.weekStart + "T12:00"), d)) : iso(monday(new Date()));
+        this.set({ plan: null, weekList: null, picker: null });
+      });
+      on("[data-plan-pick]", (el) => this.set({ picker: el.dataset.planPick, pickFilter: "" }));
+      on("[data-pick-cancel]", () => this.set({ picker: null }));
+      on("[data-pick-recipe]", (el) => { const [d, m] = this.s.picker.split("|"); this.planSet(d, m, el.dataset.pickRecipe); });
+      on("[data-pick-note]", () => {
+        const note = this.shadowRoot.querySelector('[name="pick-note"]').value.trim();
+        if (!note) return;
+        const [d, m] = this.s.picker.split("|"); this.planSet(d, m, null, note);
+      });
+      on("[data-pick-surprise]", async () => {
+        const [d, m] = this.s.picker.split("|");
+        try {
+          const r = await this.ws("surprise", { category: m === "Breakfast" ? "Breakfast" : "meal" });
+          this.planSet(d, m, r.id);
+        } catch (e) { this.toast(e.message || String(e)); }
+      });
+      on("[data-plan-clear]", (el, e) => { e.stopPropagation(); const [d, m] = el.dataset.planClear.split("|"); this.planSet(d, m, null); });
+      on("[data-plan-open-recipe]", async (el) => {
+        await this.openSaved(el.dataset.planOpenRecipe);
+        this.s.fromPlan = true;
+        const sv = Number(el.dataset.planServings);
+        if (sv && this.s.recipe && sv !== this.s.servings) { this.s.servings = sv; await this.loadRows(); }
+      });
+      on("[data-plan-fill]", () => this.planFill());
+      on("[data-week-list]", () => this.weekToList());
+      on("[data-week-cancel]", () => this.set({ weekList: null }));
+      on("[data-week-add]", () => this.addWeek());
+      on("[data-week-ing]", (el) => { const x = this.s.weekList[Number(el.dataset.weekIng)]; x.include = !x.include; this.render(); });
+      on("[data-cook-go]", (el) => this.cookGo(Number(el.dataset.cookGo)));
+      on("[data-cook-close]", () => this.cookClose());
+      on("[data-cook-ing]", () => { this.s.cook.showIng = !this.s.cook.showIng; this.render(); });
+      on("[data-timer-start]", (el) => this.startTimer(Number(el.dataset.timerStart), el.dataset.timerLabel));
+      on("[data-timer-stop]", (el) => this.stopTimer(el.dataset.timerStop));
+      const cookEl = root.querySelector(".cook");
+      if (cookEl) {
+        let x0 = null;
+        cookEl.addEventListener("touchstart", (e) => { x0 = e.touches[0].clientX; }, { passive: true });
+        cookEl.addEventListener("touchend", (e) => {
+          if (x0 == null) return;
+          const dx = e.changedTouches[0].clientX - x0;
+          if (Math.abs(dx) > 60) this.cookGo(dx < 0 ? 1 : -1);
+          x0 = null;
+        });
+      }
       on("[data-make-cat]", (el) => this.set({ makeCat: el.dataset.makeCat }));
       on("[data-basics]", (el) => { this.s.basics = el.checked; }, "change");
       on("[data-online-toggle]", (el) => { this.s.makeOnline = el.checked; }, "change");
