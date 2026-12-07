@@ -12,8 +12,12 @@
         }
       }
     },
-    "error": {"no_stores": "Pick at least one store."},
-    "abort": {"already_configured": "That list is already set up."}
+    "error": {
+      "no_stores": "Pick at least one store."
+    },
+    "abort": {
+      "already_configured": "That list is already set up."
+    }
   },
   "options": {
     "step": {
@@ -27,14 +31,43 @@
         }
       }
     },
-    "error": {"no_stores": "Pick at least one store."}
+    "error": {
+      "no_stores": "Pick at least one store."
+    }
   },
   "services": {
     "refresh": {
       "name": "Refresh prices",
       "description": "Re-price the shopping list now.",
       "fields": {
-        "clear_cache": {"name": "Clear cache", "description": "Fetch every price fresh instead of using recent ones."}
+        "clear_cache": {
+          "name": "Clear cache",
+          "description": "Fetch every price fresh instead of using recent ones."
+        }
+      }
+    },
+    "search": {
+      "name": "Search products",
+      "description": "Search every store for a product.",
+      "fields": {
+        "query": {
+          "name": "Search for",
+          "description": "What to look for, e.g. tim tams."
+        }
+      }
+    },
+    "add_search_result": {
+      "name": "Add search result",
+      "description": "Add a product from the last search to the shopping list, locked to that exact product.",
+      "fields": {
+        "index": {
+          "name": "Result number",
+          "description": "1 for the first result."
+        },
+        "qty": {
+          "name": "Quantity",
+          "description": "How many to buy."
+        }
       }
     }
   }

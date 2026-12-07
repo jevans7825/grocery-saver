@@ -10,8 +10,7 @@ cheapest split across stores, and which items are on special.
 * Searches each store's website for every item and picks the cheapest product whose name contains all the words of the item.
   Be specific for better matches: `Full cream milk 2L`, `Weet-Bix 1.2kg`.
 * Quantities: `2 x Milk 2L`, `Milk 2L x2` or `Milk 2L (2)`.
-* Lock an exact product by putting `coles=439693`, `woolworths=888137` or `aldi=398689` in the item's description
-  (the number is the product id at the end of the store's product URL).
+* Search for a product on the dashboard (or `grocery_saver.search`) and tap a result to add it; it stays locked to that exact product at that store (`grocery_saver.add_search_result`). On lists that support descriptions you can also lock products by writing `coles=439693`, `woolworths=888137` or `aldi=398689` in the description.
 * Prices are cached for 12 hours per item (configurable), so only new items hit the stores.
 
 ## Entities
@@ -23,6 +22,8 @@ cheapest split across stores, and which items are on special.
 | `sensor.grocery_saver_best_single_store` | store covering the most items, then cheapest | `total`, `priced` |
 | `sensor.grocery_saver_savings_from_splitting` | saving vs buying everything at the best single store | |
 | `sensor.grocery_saver_items_to_buy` | number of items | `rows` (per-item prices at every store), `specials` |
+| `sensor.grocery_saver_search_results` | number of results from the last search | `query`, `status`, `results` |
+| `text.grocery_saver_product_search` | type here to search all stores | |
 
 Service `grocery_saver.refresh` (optional `clear_cache: true`).
 

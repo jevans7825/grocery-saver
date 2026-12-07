@@ -4,3 +4,25 @@ refresh:
       default: false
       selector:
         boolean:
+search:
+  fields:
+    query:
+      required: true
+      example: tim tams
+      selector:
+        text:
+add_search_result:
+  fields:
+    index:
+      required: true
+      example: 1
+      selector:
+        number:
+          min: 1
+          max: 12
+    qty:
+      default: 1
+      selector:
+        number:
+          min: 1
+          max: 99

@@ -1,0 +1,49 @@
+"""Product search box for Grocery Saver."""
+
+from __future__ import annotations
+
+from homeassistant.components.text import TextEntity, TextMode
+from homeassistant.config_entries import ConfigEntry
+from homeassistant.core import HomeAssistant
+from homeassistant.helpers.device_registry import DeviceEntryType, DeviceInfo
+from homeassistant.helpers.entity_platform import AddEntitiesCallback
+from homeassistant.helpers.update_coordinator import CoordinatorEntity
+
+from .const import DOMAIN
+from .coordinator import GrocerySaverCoordinator
+
+
+async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_entities: AddEntitiesCallback) -> None:
+    async_add_entities([ProductSearch(entry.runtime_data, entry)])
+
+
+class ProductSearch(CoordinatorEntity[GrocerySaverCoordinator], TextEntity):
+    """Type a product here to search every store."""
+
+    _attr_has_entity_name = True
+    _attr_name = "Product search"
+    _attr_icon = "mdi:magnify"
+    _attr_mode = TextMode.TEXT
+    _attr_native_max = 100
+
+    def __init__(self, coordinator: GrocerySaverCoordinator, entry: ConfigEntry) -> None:
+        super().__init__(coordinator)
+        self._attr_unique_id = f"{entry.entry_id}_product_search"
+        self._attr_device_info = DeviceInfo(
+            identifiers={(DOMAIN, entry.entry_id)}, name="Grocery Saver",
+            manufacturer="Grocery Saver", entry_type=DeviceEntryType.SERVICE,
+        )
+
+    @property
+    def available(self) -> bool:
+        return True
+
+    @property
+    def native_value(self) -> str:
+        return self.coordinator.search_query
+
+    async def async_set_value(self, value: str) -> None:
+        # Run in the background so the box doesn't wait on slow stores.
+        self.hass.async_create_task(self.coordinator.async_search(value))
+        self.coordinator.search_query = value.strip()
+        self.async_write_ha_state()

@@ -127,6 +127,7 @@ class Woolworths(StoreClient):
                         was_price=float(was) if was and float(was) > float(p["Price"]) else None,
                         on_special=bool(p.get("IsOnSpecial")),
                         url=f"{self.base}/shop/productdetails/{p.get('Stockcode')}/{p.get('UrlFriendlyName') or ''}",
+                        brand=p.get("Brand") or None,
                     )
                 )
                 break  # first product of each group is the one shown
@@ -198,6 +199,7 @@ class Coles(StoreClient):
                     was_price=float(was) if was and float(was) > float(now) else None,
                     on_special=bool(was and float(was) > float(now)) or bool(pricing.get("promotionType")),
                     url=f"{self.base}/product/{_slug(full)}-{p.get('id')}",
+                    brand=p.get("brand") or None,
                 )
             )
         return out
@@ -245,7 +247,8 @@ class Aldi(StoreClient):
             cmp_ = cls._cmp.search(chunk)
             was = cls._was.search(chunk)
             clean = lambda s: htmllib.unescape(re.sub(r"<[^>]+>", "", s)).strip()  # noqa: E731
-            full = " ".join(x for x in ((" ".join(w[:1].upper() + w[1:].lower() for w in clean(brand.group(1)).split()) if brand else ""), clean(name.group(1))) if x)
+            brand_txt = " ".join(w[:1].upper() + w[1:].lower() for w in clean(brand.group(1)).split()) if brand else ""
+            full = " ".join(x for x in (brand_txt, clean(name.group(1))) if x)
             value = float(price.group(1).replace(",", ""))
             was_v = float(was.group(1).replace(",", "")) if was else None
             out.append(
@@ -258,6 +261,7 @@ class Aldi(StoreClient):
                     was_price=was_v if was_v and was_v > value else None,
                     on_special=bool(was_v and was_v > value),
                     url=cls.base + href.group(1),
+                    brand=brand_txt or None,
                 )
             )
         return out

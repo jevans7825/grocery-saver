@@ -27,6 +27,7 @@ class Product:
     was_price: float | None = None
     on_special: bool = False
     url: str | None = None
+    brand: str | None = None
 
     def as_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -275,3 +276,38 @@ def build_basket(
         "specials": specials,
         "rows": rows,
     }
+
+
+HOUSE_BRAND_WORDS = ("woolworths", "coles", "macro", "essentials", "homebrand", "smart buy")
+
+
+def list_name_for(product: Product) -> str:
+    """Name to put on the shopping list for a product picked from search.
+
+    Store house brands are dropped ("Woolworths Full Cream Milk 2L" becomes
+    "Full Cream Milk 2L") so the other stores can match their own equivalent.
+    Aldi sells almost only its own brands, so its brand is always dropped.
+    Name brands are kept ("Arnott's Tim Tam Original 200g").
+    """
+    name = product.name.strip()
+    brand = (product.brand or "").strip()
+    house = product.store == "aldi" or any(w in brand.lower() for w in HOUSE_BRAND_WORDS)
+    if not brand:
+        first = name.split(" ", 1)[0].lower()
+        house = house or first in ("woolworths", "coles")
+        brand = name.split(" ", 1)[0] if house else ""
+    if house and brand and name.lower().startswith(brand.lower()):
+        name = name[len(brand):].strip(" -")
+    return name
+
+
+def rank_search(query: str, per_store: dict[str, list[Product]], limit: int = 12) -> list[Product]:
+    """Merge search results from every store: relevant ones first, cheapest first."""
+    out: list[Product] = []
+    for store, products in per_store.items():
+        good = [p for p in products[:15] if p.price and match_score(query, p.name) >= 1.0 - 1e-9]
+        if not good:
+            good = [p for p in products[:4] if p.price]
+        out.extend(good[:6])
+    out.sort(key=lambda p: p.price)
+    return out[:limit]

@@ -6,13 +6,14 @@ import voluptuous as vol
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
-from homeassistant.core import HomeAssistant, ServiceCall
+from homeassistant.core import HomeAssistant, ServiceCall, ServiceResponse, SupportsResponse
+from homeassistant.exceptions import ServiceValidationError
 import homeassistant.helpers.config_validation as cv
 
-from .const import DOMAIN, SERVICE_REFRESH
+from .const import DOMAIN, SERVICE_ADD_RESULT, SERVICE_REFRESH, SERVICE_SEARCH
 from .coordinator import GrocerySaverCoordinator
 
-PLATFORMS = [Platform.SENSOR]
+PLATFORMS = [Platform.SENSOR, Platform.TEXT]
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 
 
@@ -29,6 +30,35 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
         SERVICE_REFRESH,
         _refresh,
         schema=vol.Schema({vol.Optional("clear_cache", default=False): cv.boolean}),
+    )
+
+    def _coordinators() -> list[GrocerySaverCoordinator]:
+        coords = [e.runtime_data for e in hass.config_entries.async_loaded_entries(DOMAIN)]
+        if not coords:
+            raise ServiceValidationError("Grocery Saver is not set up")
+        return coords
+
+    async def _search(call: ServiceCall) -> ServiceResponse:
+        results = await _coordinators()[0].async_search(call.data["query"])
+        return {"results": [p.as_dict() for p in results]}
+
+    async def _add(call: ServiceCall) -> ServiceResponse:
+        try:
+            added = await _coordinators()[0].async_add_search_result(call.data["index"] - 1, call.data["qty"])
+        except ValueError as err:
+            raise ServiceValidationError(str(err)) from err
+        return {"added": added}
+
+    hass.services.async_register(
+        DOMAIN, SERVICE_SEARCH, _search,
+        schema=vol.Schema({vol.Required("query"): cv.string}),
+        supports_response=SupportsResponse.OPTIONAL,
+    )
+    hass.services.async_register(
+        DOMAIN, SERVICE_ADD_RESULT, _add,
+        schema=vol.Schema({vol.Required("index"): vol.All(vol.Coerce(int), vol.Range(min=1)),
+                           vol.Optional("qty", default=1): vol.All(vol.Coerce(int), vol.Range(min=1, max=99))}),
+        supports_response=SupportsResponse.OPTIONAL,
     )
     return True
 

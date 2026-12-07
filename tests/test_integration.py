@@ -7,6 +7,10 @@ from custom_components.grocery_saver.compare import Product
 from custom_components.grocery_saver.stores import StoreError
 
 PRICES = {
+    ("woolworths", "tim tam"): [Product("woolworths", "4", "Arnott's Tim Tams Original 200g", 3.0, brand="Arnott's"),
+                                Product("woolworths", "9", "Woolworths Tim Tam Style Biscuits 200g", 2.0, brand="Woolworths")],
+    ("coles", "tim tam"): [Product("coles", "5", "Arnott's Tim Tam Original 200g", 6.0, brand="Arnott's")],
+    ("aldi", "tim tam"): [],
     ("woolworths", "Milk 2L"): [Product("woolworths", "1", "Woolworths Full Cream Milk 2L", 3.4)],
     ("coles", "Milk 2L"): [Product("coles", "2", "Coles Full Cream Milk 2L", 3.4)],
     ("aldi", "Milk 2L"): [Product("aldi", "3", "Farmdale Full Cream Milk 2L", 3.39)],
@@ -78,3 +82,35 @@ async def test_config_flow(hass):
             "todo_entity": "todo.shopping_list", "stores": ["coles"], "cache_hours": 12, "update_minutes": 60})
         assert result["type"] == "create_entry"
         await hass.async_block_till_done()
+
+
+async def test_search_and_add(hass):
+    sl = MockConfigEntry(domain="shopping_list"); sl.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(sl.entry_id)
+    await hass.services.async_call("shopping_list", "complete_all", {}, blocking=True)
+    await hass.services.async_call("shopping_list", "clear_completed_items", {}, blocking=True)
+    entry = MockConfigEntry(domain="grocery_saver", data={"todo_entity": "todo.shopping_list",
+        "stores": ["woolworths", "coles", "aldi"], "cache_hours": 12, "update_minutes": 60})
+    entry.add_to_hass(hass)
+    with patch("custom_components.grocery_saver.stores.StoreClient.search", fake_search):
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        await hass.async_block_till_done(wait_background_tasks=True)
+        await hass.services.async_call("text", "set_value", {"entity_id": "text.grocery_saver_product_search", "value": "tim tam"}, blocking=True)
+        await hass.async_block_till_done()
+        st = hass.states.get("sensor.grocery_saver_search_results")
+        assert st.state == "3", st
+        res = st.attributes["results"]
+        assert [r["price"] for r in res] == [2.0, 3.0, 6.0]
+        assert res[0]["list_name"] == "Tim Tam Style Biscuits 200g"
+        assert res[1]["list_name"] == "Arnott's Tim Tams Original 200g"
+        out = await hass.services.async_call("grocery_saver", "add_search_result", {"index": 2, "qty": 2}, blocking=True, return_response=True)
+        assert out == {"added": "2 x Arnott's Tim Tams Original 200g"}
+        await hass.async_block_till_done(wait_background_tasks=True)
+        items = await hass.services.async_call("todo", "get_items", {"entity_id": "todo.shopping_list"}, blocking=True, return_response=True)
+        it = items["todo.shopping_list"]["items"][0]
+        assert it["summary"] == "2 x Arnott's Tim Tams Original 200g"
+        await hass.services.async_call("grocery_saver", "refresh", {}, blocking=True)
+        coord = entry.runtime_data
+        assert coord._pins == {"2 x arnott's tim tams original 200g": {"woolworths": "4"}}
+        assert hass.states.get("text.grocery_saver_product_search").state == "tim tam"
+    await hass.config_entries.async_unload(entry.entry_id)

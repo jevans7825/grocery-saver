@@ -17,7 +17,7 @@ from homeassistant.helpers.event import async_track_state_change_event
 from homeassistant.helpers.storage import Store
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
-from .compare import ListItem, Product, build_basket, parse_item, pick_product
+from .compare import ListItem, Product, build_basket, list_name_for, parse_item, pick_product, rank_search
 from .const import (
     CONF_CACHE_HOURS,
     CONF_STORES,
@@ -64,11 +64,68 @@ class GrocerySaverCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             s: {"ok": None, "error": None, "last_ok": None} for s in self.stores
         }
         self._unsub = None
+        # pins[list item summary lower] = {store: product_id}
+        self._pins: dict[str, dict[str, str]] = {}
+        # Product search (separate from the shopping list pricing)
+        self.search_query: str = ""
+        self.search_results: list[Product] = []
+        self.search_state: str = "idle"  # idle | searching | done
+        self.search_errors: list[str] = []
+
+    async def async_search(self, query: str) -> list[Product]:
+        """Search every store for a product and keep the merged results."""
+        query = query.strip()
+        self.search_query = query
+        self.search_errors = []
+        if not query:
+            self.search_results = []
+            self.search_state = "idle"
+            self.async_update_listeners()
+            return []
+        self.search_state = "searching"
+        self.async_update_listeners()
+        names = list(self.clients)
+        found = await asyncio.gather(*(self.clients[n].search(query) for n in names), return_exceptions=True)
+        per_store: dict[str, list[Product]] = {}
+        for name, res in zip(names, found):
+            if isinstance(res, Exception):
+                self.search_errors.append(str(res))
+                continue
+            per_store[name] = res
+            # Searching also warms the price cache for that exact term.
+            self._cache[name][query.lower()] = {"t": time.time(), "products": [p.as_dict() for p in res]}
+        if query != self.search_query:  # a newer search started meanwhile
+            return self.search_results
+        self.search_results = rank_search(query, per_store)
+        self.search_state = "done"
+        self.async_update_listeners()
+        return self.search_results
+
+    async def async_add_search_result(self, index: int, qty: int = 1) -> str:
+        """Add search result number `index` (0-based) to the shopping list."""
+        if not 0 <= index < len(self.search_results):
+            raise ValueError(f"No search result {index + 1}")
+        product = self.search_results[index]
+        summary = list_name_for(product)
+        if qty > 1:
+            summary = f"{qty} x {summary}"
+        # Remember the exact product for that store. Kept here, not in the item's
+        # description, because HA's built-in shopping list has no descriptions.
+        self._pins.setdefault(summary.lower(), {})[product.store] = product.product_id
+        self._save()
+        await self.hass.services.async_call(
+            "todo", "add_item", {"entity_id": self.todo_entity, "item": summary}, blocking=True
+        )
+        return summary
+
+    def _save(self) -> None:
+        self._store.async_delay_save(lambda: {**self._cache, "_pins": self._pins}, 30)
 
     async def async_load(self) -> None:
         saved = await self._store.async_load() or {}
         for s in self.stores:
             self._cache[s] = saved.get(s, {})
+        self._pins = saved.get("_pins", {})
 
     @callback
     def async_start_listening(self) -> None:
@@ -105,7 +162,12 @@ class GrocerySaverCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             if not summary or summary.lower() in seen:
                 continue
             seen.add(summary.lower())
-            items.append(parse_item(summary, it.get("description"), it.get("uid")))
+            item = parse_item(summary, it.get("description"), it.get("uid"))
+            for store, pid in self._pins.get(summary.lower(), {}).items():
+                item.pins.setdefault(store, pid)
+            items.append(item)
+        # Forget pins for items no longer on the list
+        self._pins = {k: v for k, v in self._pins.items() if k in seen}
         return items
 
     async def _products(self, store: str, query: str, fails: dict[str, int]) -> list[Product] | None:
@@ -143,7 +205,7 @@ class GrocerySaverCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         cutoff = time.time() - max(self.cache_seconds, 86400) * 7
         for store in self.stores:
             self._cache[store] = {k: v for k, v in self._cache[store].items() if v["t"] > cutoff}
-        self._store.async_delay_save(lambda: self._cache, 30)
+        self._save()
 
         if items and all(s["ok"] is False for s in self.store_status.values()) and not any(
             m for per in matches.values() for m in per.values()

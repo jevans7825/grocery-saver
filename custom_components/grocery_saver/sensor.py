@@ -13,11 +13,11 @@ from homeassistant.helpers.device_registry import DeviceEntryType, DeviceInfo
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
-from .compare import STORE_NAMES
+from .compare import STORE_NAMES, list_name_for
 from .const import DOMAIN
 from .coordinator import GrocerySaverCoordinator
 
-BIG_ATTRS = frozenset({"split_by_store", "rows", "specials", "unpriced"})
+BIG_ATTRS = frozenset({"split_by_store", "rows", "specials", "unpriced", "results"})
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -98,7 +98,9 @@ COMMON = [
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_entities: AddEntitiesCallback) -> None:
     coordinator: GrocerySaverCoordinator = entry.runtime_data
     descs = COMMON + [_store_desc(s) for s in coordinator.stores]
-    async_add_entities(GrocerySaverSensor(coordinator, entry, d) for d in descs)
+    entities: list[SensorEntity] = [GrocerySaverSensor(coordinator, entry, d) for d in descs]
+    entities.append(SearchResultsSensor(coordinator, entry))
+    async_add_entities(entities)
 
 
 class GrocerySaverSensor(CoordinatorEntity[GrocerySaverCoordinator], SensorEntity):
@@ -135,3 +137,48 @@ class GrocerySaverSensor(CoordinatorEntity[GrocerySaverCoordinator], SensorEntit
         if not self.coordinator.data:
             return {}
         return self.entity_description.attrs(self.coordinator.data)
+
+
+class SearchResultsSensor(CoordinatorEntity[GrocerySaverCoordinator], SensorEntity):
+    """Results of the last product search."""
+
+    _attr_has_entity_name = True
+    _attr_name = "Search results"
+    _attr_icon = "mdi:text-search"
+    _unrecorded_attributes = BIG_ATTRS
+
+    def __init__(self, coordinator: GrocerySaverCoordinator, entry: ConfigEntry) -> None:
+        super().__init__(coordinator)
+        self._attr_unique_id = f"{entry.entry_id}_search_results"
+        self._attr_device_info = DeviceInfo(identifiers={(DOMAIN, entry.entry_id)})
+
+    @property
+    def available(self) -> bool:
+        return True
+
+    @property
+    def native_value(self) -> int:
+        return len(self.coordinator.search_results)
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        c = self.coordinator
+        return {
+            "query": c.search_query,
+            "status": c.search_state,
+            "errors": c.search_errors,
+            "results": [
+                {
+                    "n": i + 1,
+                    "store": STORE_NAMES.get(p.store, p.store),
+                    "name": p.name,
+                    "list_name": list_name_for(p),
+                    "price": p.price,
+                    "unit": p.unit_price,
+                    "was": p.was_price,
+                    "special": p.on_special,
+                    "url": p.url,
+                }
+                for i, p in enumerate(c.search_results)
+            ],
+        }
