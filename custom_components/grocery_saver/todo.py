@@ -11,6 +11,7 @@ from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from .const import DOMAIN, device_info
+from .lists import slug
 from .coordinator import GrocerySaverCoordinator
 
 
@@ -23,6 +24,14 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_e
         async_add_entities([GroceryList(coordinator, entry, x["id"])])
 
     book.on_new_list = _new_list
+    # Name the to-do entities after the list (todo.movie_night), not "Grocery Saver ...".
+    reg = er.async_get(hass)
+    for x in book.lists:
+        old = reg.async_get_entity_id("todo", DOMAIN, f"{entry.entry_id}_list_{x['id']}")
+        new = f"todo.{slug(x['name'])}"
+        if old and old.startswith("todo.grocery_saver_") and old != new and reg.async_get(new) is None \
+                and hass.states.get(new) is None:
+            reg.async_update_entity(old, new_entity_id=new, device_id=None)
     async_add_entities([WatchList(coordinator, entry), *(GroceryList(coordinator, entry, x["id"]) for x in book.lists)])
 
     @callback
@@ -52,7 +61,7 @@ class GroceryList(TodoListEntity):
         self.book = coordinator.book
         self.list_id = list_id
         self._attr_unique_id = f"{entry.entry_id}_list_{list_id}"
-        self._attr_device_info = device_info(entry.entry_id)
+        # No device, so the list is just called "Movie night" on the To-do page and for Assist.
         x = self.book.get(list_id) or {}
         self._attr_name = x.get("name", "List")
         self._attr_icon = "mdi:account-heart-outline" if x.get("owner") else "mdi:format-list-checks"
