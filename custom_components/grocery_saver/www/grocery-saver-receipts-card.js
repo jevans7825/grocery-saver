@@ -16,7 +16,7 @@
   };
 
   const CSS = `
-  :host { display:block; --gs-accent: #146c43; }
+  :host { display:block; --gs-accent: #146c43; max-width: 980px; margin: 0 auto; }
   ha-card { overflow:hidden; }
   .wrap { padding:16px; }
   .top { display:flex; align-items:center; gap:10px; margin-bottom:12px; }

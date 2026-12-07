@@ -117,4 +117,17 @@ async def test_scan_flow(hass, hass_ws_client, tmp_path):
         await ws.send_json({"id": 7, "type": "grocery_saver/receipts/delete", "receipt_id": rid})
         assert (await ws.receive_json())["success"]
         assert list((tmp_path / "grocery_saver_receipts").iterdir()) == []
+        names = [x["name"] for x in hass.states.get("sensor.grocery_saver_buy_again").attributes["suggestions"]]
+        assert "Vanilla ice cream 2L" not in names
     assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+def test_fix_date():
+    from datetime import date
+
+    from custom_components.grocery_saver.receipts import fix_date
+    assert fix_date("2026-07-12", date(2026, 12, 7)) == "2026-12-07"  # recent once swapped
+    assert fix_date("2026-03-15", date(2026, 12, 7)) == "2026-03-15"  # can't be swapped: trusted
+    assert fix_date("2026-12-07", date(2026, 7, 13)) == "2026-07-12"
+    assert fix_date("2026-12-25", date(2026, 12, 7)) == "2026-12-07"
+    assert fix_date(None, date(2026, 12, 7)) == "2026-12-07"

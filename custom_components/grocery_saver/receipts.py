@@ -14,6 +14,7 @@ import logging
 import re
 import time
 import uuid
+from datetime import date as Date
 from pathlib import Path
 from typing import Any
 
@@ -32,6 +33,7 @@ PROMPT = """Read this supermarket receipt photo. Reply with JSON only (no prose,
             "sold_by_weight": true if priced per kg (meat, loose fruit), "weight_kg": weight if printed else null}]}
 Rules: expand abbreviations (e.g. "Bf Sctch Fillet CW" = beef scotch fillet, "I/C B/R Van R/F 2L" = reduced fat vanilla ice cream 2L).
 Combine identical lines into one item with qty and the summed price. Apply discount lines to the item above them.
+Dates on Australian receipts are day/month/year (07/12/26 = 2026-12-07).
 Leave out subtotal, total, GST, payment, card, change, rounding and loyalty lines. Prices are in dollars."""
 
 
@@ -111,6 +113,27 @@ def parse_ai_reply(text: str) -> dict[str, Any]:
         "total": total if total is not None else round(sum(i["price"] for i in items), 2),
         "items": items,
     }
+
+
+def fix_date(value: str | None, today: Date) -> str:
+    """Receipt date sanity check: day/month mix-ups land in the future, so swap them back."""
+    if not value:
+        return today.isoformat()
+    try:
+        d = Date.fromisoformat(value)
+    except ValueError:
+        return today.isoformat()
+    try:
+        swapped = Date(d.year, d.day, d.month)
+    except ValueError:
+        swapped = None
+    recent = swapped is not None and 0 <= (today - swapped).days <= 60
+    if d > today:
+        d = swapped if swapped and swapped <= today else today
+    elif (today - d).days > 60 and recent:
+        # A months-old receipt is less likely than a month/day mix-up of a recent one.
+        d = swapped
+    return d.isoformat()
 
 
 def query_for(item: dict[str, Any]) -> str:
@@ -280,6 +303,8 @@ class ReceiptBook:
             raise ReceiptError("That file isn't an image") from err
         if len(raw) < 1000:
             raise ReceiptError("That image is empty")
+        from homeassistant.util import dt as dt_util
+
         rid = uuid.uuid4().hex[:12]
         fname = f"receipt-{time.strftime('%Y%m%d-%H%M%S')}-{rid[:4]}.jpg"
         folder = self._media_dir()
@@ -306,21 +331,25 @@ class ReceiptBook:
             receipt.update(status="failed", error=f"The AI couldn't read it: {err}")
             self._changed()
             raise ReceiptError(receipt["error"]) from err
-        if not parsed["date"]:
-            from homeassistant.util import dt as dt_util
-            parsed["date"] = dt_util.now().date().isoformat()
+        parsed["date"] = fix_date(parsed["date"], dt_util.now().date())
         receipt.update(parsed, status="comparing")
         self._record_bought(receipt)
         self._changed()
         self.hass.async_create_background_task(self.async_compare(rid), f"grocery_saver compare receipt {rid}")
         return receipt
 
+    @staticmethod
+    def _bought_name(it: dict[str, Any]) -> str:
+        return it["name"] if it.get("brand") else query_for(it)
+
     def _record_bought(self, receipt: dict[str, Any]) -> None:
         from .shopping import record_bought
 
+        receipt["bought"] = []
         for it in receipt["items"]:
-            name = query_for(it) if not it.get("brand") else it["name"]
+            name = self._bought_name(it)
             record_bought(self.coordinator.bought, name, receipt["date"])
+            receipt["bought"].append(name)
         self.coordinator._save()
         self.coordinator._list_changed_cb()
 
@@ -378,12 +407,18 @@ class ReceiptBook:
         self.hass.async_create_background_task(self.async_compare(rid), f"grocery_saver compare receipt {rid}")
         return receipt
 
+    @staticmethod
+    def _bought_name(it: dict[str, Any]) -> str:
+        return it["name"] if it.get("brand") else query_for(it)
+
     def _record_bought(self, receipt: dict[str, Any]) -> None:
         from .shopping import record_bought
 
+        receipt["bought"] = []
         for it in receipt["items"]:
-            name = query_for(it) if not it.get("brand") else it["name"]
+            name = self._bought_name(it)
             record_bought(self.coordinator.bought, name, receipt["date"])
+            receipt["bought"].append(name)
         self.coordinator._save()
         self.coordinator._list_changed_cb()
 
@@ -437,8 +472,20 @@ class ReceiptBook:
         return r
 
     async def async_delete(self, rid: str) -> None:
+        from .compare import parse_item
+
         r = self.get(rid)
         self.receipts.remove(r)
+        # Take its items back out of "Buy again".
+        for name in r.get("bought", []):
+            key = parse_item(name).query.lower()
+            b = self.coordinator.bought.get(key)
+            if b:
+                b["count"] -= 1
+                if b["count"] <= 0:
+                    self.coordinator.bought.pop(key, None)
+        self.coordinator._save()
+        self.coordinator._list_changed_cb()
         path = self._media_dir() / (r.get("image") or "")
         if r.get("image"):
             await self.hass.async_add_executor_job(lambda: path.unlink(missing_ok=True))
