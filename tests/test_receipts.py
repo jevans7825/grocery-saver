@@ -143,3 +143,24 @@ def test_unsure_matches_not_counted():
     assert big["others"] == {} and big["maybe"]["woolworths"]["size_note"]
     s = summarise([item, big], ["woolworths"])
     assert s["unsure"] >= 1
+
+
+def test_stats():
+    from datetime import date
+    from types import SimpleNamespace
+
+    from custom_components.grocery_saver.receipts import ReceiptBook
+    fake = SimpleNamespace(receipts=[
+        {"id": "a", "created": 1, "status": "done", "store": "Aldi", "date": "2026-12-07", "total": 100.0,
+         "items": [{"name": "Milk 2L", "price": 4.0}, {"name": "Bananas", "price": 3.0, "aisle": "produce"}],
+         "summary": {"stores": {"woolworths": {"difference": 10.0, "count": 5}, "coles": {"difference": 6.0, "count": 4}}}},
+        {"id": "b", "created": 2, "status": "done", "store": "Woolworths", "date": "2026-12-01", "total": 50.0, "items": []},
+        {"id": "c", "created": 3, "status": "done", "store": "Coles", "date": "2026-11-20", "total": 30.0, "items": []},
+        {"id": "d", "created": 4, "status": "failed", "store": None, "date": "2026-12-07", "total": None, "items": []},
+    ])
+    st = ReceiptBook.stats(fake, date(2026, 12, 7), 120)
+    assert st["week"] == {"start": "2026-12-07", "spend": 100.0, "count": 1, "budget": 120, "left": 20.0, "pct": 83}
+    assert st["month"] == {"month": "2026-12", "spend": 150.0, "count": 2, "saved": 6.0}
+    assert st["by_store"][0] == {"name": "Aldi", "total": 100.0}
+    assert {a["key"] for a in st["by_aisle"]} == {"dairy", "produce"}
+    assert [m["total"] for m in st["months"]][-2:] == [30.0, 150.0]

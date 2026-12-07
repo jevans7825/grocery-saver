@@ -18,7 +18,8 @@ NONE = "Choose an item…"
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_entities: AddEntitiesCallback) -> None:
-    async_add_entities([FixItem(entry.runtime_data, entry), ListOrder(entry.runtime_data, entry)])
+    async_add_entities([FixItem(entry.runtime_data, entry), ListOrder(entry.runtime_data, entry),
+                        ShopAt(entry.runtime_data, entry)])
 
 
 class FixItem(CoordinatorEntity[GrocerySaverCoordinator], SelectEntity):
@@ -91,3 +92,25 @@ class ListOrder(CoordinatorEntity[GrocerySaverCoordinator], SelectEntity):
     async def async_select_option(self, option: str) -> None:
         key = next((k for k, v in ORDERS.items() if v == option), "aisle")
         await self.coordinator.async_set_order(key)
+
+
+ANY = "Any store"
+
+
+class ShopAt(ListOrder):
+    """Which store you're in, so shop mode only shows what's cheapest there."""
+
+    _attr_name = "Shopping at"
+    _attr_icon = "mdi:store-marker-outline"
+    _attr_options = [ANY, "Aldi", "Woolworths", "Coles"]
+
+    def __init__(self, coordinator: GrocerySaverCoordinator, entry: ConfigEntry) -> None:
+        super().__init__(coordinator, entry)
+        self._attr_unique_id = f"{entry.entry_id}_shop_at"
+
+    @property
+    def current_option(self) -> str:
+        return self.coordinator.shop_at or ANY
+
+    async def async_select_option(self, option: str) -> None:
+        await self.coordinator.async_set_shop_at("" if option == ANY else option)

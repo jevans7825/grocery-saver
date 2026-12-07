@@ -310,6 +310,82 @@ class ReceiptBook:
         rs = [r for r in self.receipts if (r.get("date") or "")[:7] == month and r.get("status") != "failed"]
         return round(sum(r.get("total") or 0 for r in rs), 2), len(rs)
 
+    # ---------- spending insights ----------
+
+    def stats(self, today: Date, budget: float | None = None) -> dict[str, Any]:
+        """Spend by week/month/store/aisle and what shopping smart saved."""
+        from datetime import timedelta
+
+        from .shopping import AISLE_LABELS, categorise
+
+        ok = [r for r in self.receipts if r.get("status") != "failed" and r.get("date")]
+        week_start = (today - timedelta(days=today.weekday())).isoformat()
+        month = today.isoformat()[:7]
+        week = [r for r in ok if r["date"] >= week_start]
+        this_month = [r for r in ok if r["date"][:7] == month]
+
+        def total(rs):
+            return round(sum(r.get("total") or 0 for r in rs), 2)
+
+        by_store: dict[str, float] = {}
+        by_aisle: dict[str, float] = {}
+        saved = 0.0
+        for r in this_month:
+            by_store[r.get("store") or "Other"] = by_store.get(r.get("store") or "Other", 0) + (r.get("total") or 0)
+            for it in r.get("items", []):
+                key = it.get("aisle") or categorise(it["name"])
+                by_aisle[key] = by_aisle.get(key, 0) + it["price"]
+        for r in ok:
+            if r["date"][:7] != month:
+                continue
+            diffs = [v["difference"] for v in ((r.get("summary") or {}).get("stores") or {}).values() if v.get("count", 0) >= 3]
+            if diffs:
+                saved += min(diffs)  # vs the cheapest other store for the same products
+        months = []
+        y, m = today.year, today.month
+        for _ in range(6):
+            key = f"{y:04d}-{m:02d}"
+            months.append({"month": key, "total": total([r for r in ok if r["date"][:7] == key])})
+            y, m = (y - 1, 12) if m == 1 else (y, m - 1)
+        spent_week = total(week)
+        return {
+            "week": {"start": week_start, "spend": spent_week, "count": len(week), "budget": budget,
+                     "left": round(budget - spent_week, 2) if budget else None,
+                     "pct": round(100 * spent_week / budget) if budget else None},
+            "month": {"month": month, "spend": total(this_month), "count": len(this_month),
+                      "saved": round(saved, 2)},
+            "by_store": sorted(({"name": k, "total": round(v, 2)} for k, v in by_store.items()), key=lambda x: -x["total"]),
+            "by_aisle": sorted(({"name": AISLE_LABELS.get(k, k), "key": k, "total": round(v, 2)} for k, v in by_aisle.items()),
+                               key=lambda x: -x["total"]),
+            "months": list(reversed(months)),
+        }
+
+    async def _check_budget(self) -> None:
+        """Phone alert at 80% and 100% of the weekly budget (once each per week)."""
+        from homeassistant.util import dt as dt_util
+
+        coord = self.coordinator
+        budget = coord.weekly_budget
+        if not budget or not coord.notify_service:
+            return
+        st = self.stats(dt_util.now().date(), budget)["week"]
+        for level in (100, 80):
+            if st["pct"] >= level:
+                key = f"{st['start']}:{level}"
+                if key in coord.budget_alerted:
+                    return
+                coord.budget_alerted = [k for k in coord.budget_alerted if k.startswith(st["start"])] + [key]
+                coord._save()
+                msg = (f"You've spent ${st['spend']:.2f} of your ${budget:.0f} grocery budget this week"
+                       + (" — that's over budget." if level == 100 else f", ${st['left']:.2f} left."))
+                try:
+                    await self.hass.services.async_call(
+                        "notify", coord.notify_service,
+                        {"title": "🛒 Grocery budget", "message": msg}, blocking=True)
+                except Exception as err:  # noqa: BLE001
+                    _LOGGER.warning("Budget alert failed: %s", err)
+                return
+
     # ---------- reading the photo ----------
 
     def _media_dir(self) -> Path:
@@ -388,6 +464,10 @@ class ReceiptBook:
             self._changed()
             raise ReceiptError(receipt["error"]) from err
         parsed["date"] = fix_date(parsed["date"], dt_util.now().date())
+        from .shopping import categorise
+
+        for it in parsed["items"]:
+            it["aisle"] = categorise(it.get("search") or it["name"])
         receipt.update(parsed, status="comparing")
         receipt["check"] = total_check(parsed)
         self._record_bought(receipt)
@@ -442,6 +522,7 @@ class ReceiptBook:
             receipt["error"] = f"Some prices couldn't be checked: {err}"
         coord._save()
         self._changed()
+        await self._check_budget()
 
     async def async_update(self, rid: str, changes: dict[str, Any]) -> dict[str, Any]:
         """Edit a receipt (store, date, total, item names/prices), then re-compare."""
