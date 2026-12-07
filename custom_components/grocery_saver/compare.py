@@ -28,6 +28,7 @@ class Product:
     on_special: bool = False
     url: str | None = None
     brand: str | None = None
+    image: str | None = None
 
     def as_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -236,7 +237,7 @@ def build_basket(
             split_total += best.price * item.qty
             split_by_store[best.store].append(
                 {"item": item.query, "qty": item.qty, "name": best.name, "line": row["best_price"],
-                 "special": best.on_special, "url": best.url}
+                 "special": best.on_special, "url": best.url, "image": best.image}
             )
             v = verdicts.get(f"{best.store}:{best.product_id}", {})
             row["verdict"] = v.get("verdict")

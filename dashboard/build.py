@@ -116,10 +116,13 @@ def search_row(n):
         "hold_action": {"action": "perform-action", "perform_action": "grocery_saver.add_search_result", "data": {"index": n, "qty": 2},
                         "haptic": "success"},
         "custom_fields": {
-            "badge": f"[[[ const r = {r}; return '<span>' + (r.store || '?').charAt(0) + '</span>'; ]]]",
+            "img": f"""[[[ const r = {r};
+              return r.image ? '<img src="' + r.image + '" style="width:56px;height:56px;object-fit:contain;background:#fff;border-radius:12px;display:block">'
+                             : '<div style="width:56px;height:56px;border-radius:12px;background:var(--secondary-background-color);display:flex;align-items:center;justify-content:center"><ha-icon icon="mdi:image-off-outline"></ha-icon></div>'; ]]]""",
             "title": f"[[[ const r = {r}; return r.name || ''; ]]]",
             "meta": f"""[[[
-              const r = {r}; let t = (r.store || '') + (r.unit ? ' · ' + r.unit : '');
+              const r = {r}; const c = ({COLOURS_JS})[r.store] || 'var(--secondary-text-color)';
+              let t = '<span style="color:' + c + ';font-weight:600">' + (r.store || '') + '</span>' + (r.unit ? ' · ' + r.unit : '');
               const v = {{great:['mdi:fire','#e8590c'], good:['mdi:check-decagram','#2f9e44'], not_a_deal:['mdi:alert-outline','#e67700']}}[r.verdict];
               if (v) t += '<br><span style="color:' + v[1] + '"><ha-icon icon="' + v[0] + '" style="--mdc-icon-size:13px"></ha-icon> ' + (r.reason || '') + '</span>';
               else if (r.special) t += '<br><span style="color:#e67700">On special · checking history</span>';
@@ -131,12 +134,10 @@ def search_row(n):
         },
         "styles": {
             "card": [{"padding": "12px 14px"}, {"border-radius": "14px"}, {"border": "1px solid var(--divider-color)"}, {"box-shadow": "none"}],
-            "grid": [{"grid-template-areas": '"badge title price add" "badge meta was add"'},
-                     {"grid-template-columns": "32px 1fr auto 32px"}, {"column-gap": "10px"}, {"row-gap": "2px"}, {"text-align": "left"}],
+            "grid": [{"grid-template-areas": '"img title price add" "img meta was add"'},
+                     {"grid-template-columns": "56px 1fr auto 30px"}, {"column-gap": "12px"}, {"row-gap": "2px"}, {"text-align": "left"}],
             "custom_fields": {
-                "badge": [{"width": "30px"}, {"height": "30px"}, {"border-radius": "9px"}, {"color": "white"}, {"font-weight": "700"},
-                          {"display": "flex"}, {"align-items": "center"}, {"justify-content": "center"}, {"align-self": "center"},
-                          {"background": f"[[[ const r = {r}; return ({COLOURS_JS})[r.store] || 'var(--disabled-color)'; ]]]"}],
+                "img": [{"align-self": "center"}],
                 "title": [{"font-weight": "500"}, {"font-size": "14px"}, {"justify-self": "start"}, {"white-space": "normal"},
                           {"overflow": "hidden"}, {"display": "-webkit-box"}, {"-webkit-line-clamp": "2"}, {"-webkit-box-orient": "vertical"}],
                 "meta": [{"font-size": "12px"}, {"color": "var(--secondary-text-color)"}, {"justify-self": "start"}, {"white-space": "normal"}],
@@ -167,6 +168,7 @@ MD_STYLE = {
               h3 { margin: 14px 0 4px; font-size: 15px; }
               h3:first-child { margin-top: 0; }
               ha-icon { --mdc-icon-size: 16px; vertical-align: -2px; }
+              td img { width: 44px; height: 44px; object-fit: contain; background: #fff; border-radius: 10px; float: left; margin: 0 10px 4px 0; }
               small { color: var(--secondary-text-color); }
             """,
         }
@@ -186,7 +188,7 @@ where_to_buy = {
 <h3><font color="{{ col.get(store, '') }}">●</font> {{ store }} <small>· {{ items|count }} item{{ 's' if items|count != 1 }} · ${{ '%.2f' | format(items | sum(attribute='line')) }}</small></h3>
 <table>
 {% for i in items | sort(attribute='item') -%}
-<tr><td><a href="{{ i.url }}">{{ i.qty ~ ' × ' if i.qty > 1 }}{{ i.item }}</a> {{ vi.get(i.verdict, '') }}<br><small>{{ i.name }}</small></td><td>${{ '%.2f' | format(i.line) }}</td></tr>
+<tr><td>{% if i.image %}<img src="{{ i.image }}">{% endif %}<a href="{{ i.url }}">{{ i.qty ~ ' × ' if i.qty > 1 }}{{ i.item }}</a> {{ vi.get(i.verdict, '') }}<br><small>{{ i.name }}</small></td><td>${{ '%.2f' | format(i.line) }}</td></tr>
 {% endfor %}
 </table>
 {% else %}

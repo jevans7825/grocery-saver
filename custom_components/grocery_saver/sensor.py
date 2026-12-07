@@ -180,6 +180,7 @@ class SearchResultsSensor(CoordinatorEntity[GrocerySaverCoordinator], SensorEnti
                     "was": p.was_price,
                     "special": p.on_special,
                     "url": p.url,
+                    "image": p.image,
                     **{k: v for k, v in c.search_verdicts.get(f"{p.store}:{p.product_id}", {}).items()
                        if k in ("verdict", "usual", "low", "reason", "tracked_days")},
                 }

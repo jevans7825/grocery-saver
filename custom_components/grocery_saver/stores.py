@@ -40,6 +40,20 @@ def _slug(text: str) -> str:
     return re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")
 
 
+def _coles_image(p: dict[str, Any]) -> str | None:
+    uris = p.get("imageUris") or []
+    uri = uris[0].get("uri") if uris and isinstance(uris[0], dict) else None
+    if not uri:
+        return None
+    return uri if uri.startswith("http") else "https://productimages.coles.com.au/productimages" + uri
+
+
+def _aldi_image(m: re.Match[str] | None) -> str | None:
+    if not m:
+        return None
+    return htmllib.unescape(m.group(1)).replace("{width}", "306").replace("{slug}", "product")
+
+
 class StoreClient:
     store = ""
     max_parallel = 2
@@ -128,6 +142,7 @@ class Woolworths(StoreClient):
                         on_special=bool(p.get("IsOnSpecial")),
                         url=f"{self.base}/shop/productdetails/{p.get('Stockcode')}/{p.get('UrlFriendlyName') or ''}",
                         brand=p.get("Brand") or None,
+                        image=p.get("MediumImageFile") or p.get("SmallImageFile") or None,
                     )
                 )
                 break  # first product of each group is the one shown
@@ -197,6 +212,7 @@ class Coles(StoreClient):
                     on_special=bool(was and float(was) > float(now)) or bool(pricing.get("promotionType")),
                     url=f"{self.base}/product/{_slug(full)}-{p.get('id')}",
                     brand=p.get("brand") or None,
+                    image=_coles_image(p),
                 )
             )
         return out
@@ -207,6 +223,7 @@ class Aldi(StoreClient):
     base = "https://www.aldi.com.au"
     _tile_split = re.compile(r'<div[^>]*class="product-tile[ "]')
     _href = re.compile(r'href="(/product/[^"]+)"')
+    _img = re.compile(r'<img[^>]*?\ssrc="(https?://[^"]+)"', re.S)
     _brand = re.compile(r'product-tile__brandname[^>]*>\s*<p[^>]*>(.*?)</p>', re.S)
     _name = re.compile(r'product-tile__name[^>]*>\s*<p[^>]*>(.*?)</p>', re.S)
     _cmp = re.compile(r'product-tile__comparison-price[^>]*>\s*<p[^>]*>(.*?)</p>', re.S)
@@ -259,6 +276,7 @@ class Aldi(StoreClient):
                     on_special=bool(was_v and was_v > value),
                     url=cls.base + href.group(1),
                     brand=brand_txt or None,
+                    image=_aldi_image(cls._img.search(chunk)),
                 )
             )
         return out
