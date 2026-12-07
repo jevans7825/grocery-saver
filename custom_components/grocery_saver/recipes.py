@@ -64,12 +64,18 @@ CATEGORY_WORDS = [
 ]
 
 
+_MAIN_MEAT = r"chicken|beef|lamb|pork|fish|steak|ribs|mince|sausages?|seafood|salmon|prawns?|schnitzel|chops?"
+
+
 def guess_category(name: str, tags: list[str] | None = None) -> str:
     """Best-guess category from the recipe's tags, then its name. Dinner if nothing fits."""
     for text in (" | ".join(tags or []), name or ""):
         text = text.lower()
         for cat, words in CATEGORY_WORDS:
             if re.search(rf"\b(?:{words})\b", text):
+                # "Pork ribs with corn and chips" is dinner, not a snack or a side.
+                if cat in ("Snacks", "Sides") and re.search(rf"\b(?:{_MAIN_MEAT})\b", text):
+                    return "Dinner"
                 return cat
     return "Dinner"
 
@@ -115,7 +121,7 @@ _NUM = r"(?:\d+\s+\d+/\d+|\d+/\d+|\d+(?:[.,]\d+)?)"
 _AMOUNT_RE = re.compile(rf"^\s*(?P<a>{_NUM})(?:\s*(?:-|–|to)\s*(?P<b>{_NUM}))?\s*", re.I)
 _UNIT_RE = re.compile(
     r"^(?P<u>" + "|".join(sorted({re.escape(u) for u in (*COOK_UNITS, *SHOP_UNITS)}, key=len, reverse=True))
-    + r")\.?(?=[\s,(/]|$)\s*(?:of\s+)?",
+    + r")\.?(?=[\s,(/–-]|$)\s*(?:of\s+)?",
     re.I,
 )
 _NOISE_RE = re.compile(
@@ -446,6 +452,17 @@ def shopping_item(line: str) -> tuple[str, bool]:
     if u:
         unit = u.group("u").lower()
         text = text[u.end():]
+        # "800g–1 kg potatoes": buy the bigger amount
+        rng = re.match(rf"^\s*(?:–|-|to)\s*({_NUM})\s*", text)
+        if rng:
+            u_rng = _UNIT_RE.match(text[rng.end():])
+            try:
+                qty = _to_number(rng.group(1))
+                if u_rng:
+                    unit = u_rng.group("u").lower()
+            except (ValueError, ZeroDivisionError):
+                pass
+            text = text[rng.end() + (u_rng.end() if u_rng else 0):]
         # "1 kg / 2 lb beef": drop the other measurement
         alt = re.match(rf"^/\s*{_NUM}\s*", text)
         if alt:
@@ -464,8 +481,13 @@ def shopping_item(line: str) -> tuple[str, bool]:
             u2 = _UNIT_RE.match(text)
             if u2:
                 text = text[u2.end():]
+    # "vegetable or canola oil" -> "vegetable oil"
+    alt_or = re.match(r"^\s*([a-z]+)\s+or\s+[a-z]+\s+(oil|sugar|flour|vinegar|milk|cream|rice|stock|sauce|cheese|mince)\b(.*)$",
+                      text, re.I)
+    if alt_or:
+        text = f"{alt_or.group(1)} {alt_or.group(2)}{alt_or.group(3)}"
     # "onion, finely diced" -> "onion"; "or ..." alternatives dropped
-    text = re.split(r",|;|\bor\b|\bplus\b|\bfor the\b", text, maxsplit=1, flags=re.I)[0]
+    text = re.split(r",|;|\bor\b|\bplus\b|\s\+\s|\bfor the\b|\bfor frying\b", text, maxsplit=1, flags=re.I)[0]
     text = _NOISE_RE.sub(" ", text)
     text = re.sub(r"^\s*(?:of|a|an|the|each|garnish|to garnish)\s+", "", text, flags=re.I)
     text = re.sub(r"\s+", " ", text).strip(" .-*:")

@@ -280,6 +280,90 @@ def parse_scan_reply(text: str) -> dict[str, Any]:
     return recipe
 
 
+# ------------------------------------------------------------ pasted text
+
+_CITE = re.compile(r"\s*\[\d+\]\s*(?:\(\s*https?://[^)\s]*\s*\))?\s*,?")
+_BULLET = re.compile(r"^\s*(?:[•\-\*·▪◦●–—]|\d+[.)]|step\s*\d+[.:)]?)\s*", re.I)
+_SECTIONS = (
+    ("ingredients", re.compile(r"^(?:ingredients?|what you(?:'|’)?ll need|you will need|shopping list)\b", re.I)),
+    ("steps", re.compile(r"^(?:method|instructions?|directions?|steps|preparation|how to make(?: it)?)\b", re.I)),
+    ("notes", re.compile(r"^(?:notes?|tips?|serving suggestions?)\b", re.I)),
+)
+_CHATTER = re.compile(r"^(?:would you like|do you want|let me know|i can also|want me to|if you(?:'|’)d like|hope you)", re.I)
+
+
+def _name_from_intro(line: str) -> str:
+    m = re.search(r"recipe for (?:a |an |some )?(.+?)(?:\s*\((?:serves|makes|feeds)[^)]*\))?[.:!]?$", line, re.I)
+    name = m.group(1) if m else line
+    name = re.sub(r"\s*\((?:serves|makes|feeds)[^)]*\)", "", name, flags=re.I).strip(" .:!-")
+    return name[:1].upper() + name[1:] if name else ""
+
+
+def parse_pasted_text(text: str) -> dict[str, Any]:
+    """Turn recipe text pasted from anywhere (Google's AI answer, a message, an email) into a recipe draft."""
+    text = (text or "").replace("\r", "")
+    if len(text) > 30000:
+        raise RecipeError("That's too much text for one recipe")
+    lines = [_CITE.sub("", ln).strip() for ln in text.split("\n")]
+    name, intro, servings = "", [], None
+    m = re.search(r"\b(?:serves|feeds|makes)\s*:?\s*(\d+)", text, re.I) or re.search(r"\b(\d+)\s+(?:serves|servings|people|portions)\b", text, re.I)
+    if m:
+        servings = int(m.group(1))
+    prep = re.search(r"prep(?:aration)?(?: time)?\s*:?\s*(\d+)\s*min", text, re.I)
+    cook = re.search(r"cook(?:ing)?(?: time)?\s*:?\s*(\d+)\s*min", text, re.I)
+    section = None
+    ingredients: list[str] = []
+    steps: list[str] = []
+    notes: list[str] = []
+    for ln in lines:
+        if not ln:
+            continue
+        head = ln.strip("#*_ :").strip()
+        found = next((k for k, rx in _SECTIONS if rx.match(head) and len(head) < 40), None)
+        if found:
+            section = found
+            continue
+        if _CHATTER.match(ln):
+            continue
+        bulleted = bool(_BULLET.match(ln))
+        body = _BULLET.sub("", ln).strip("*_ ").strip() if bulleted else ln.strip("#*_ ").strip()
+        if not body:
+            continue
+        if section is None:
+            if bulleted and re.match(r"^\d+[.)]", ln.strip()):
+                steps.append(body)
+            elif bulleted:
+                ingredients.extend(p.strip() for p in re.split(r"\s\+\s(?=[\d½¼¾⅓⅔])", body) if p.strip())
+            elif not name:
+                name = _name_from_intro(body) if len(body) < 200 else ""
+                if not name:
+                    intro.append(body)
+            else:
+                intro.append(body)
+        elif section == "ingredients":
+            # A short line without a bullet is a sub-heading ("Pork Ribs & Glaze").
+            if not bulleted and len(body) < 40 and not re.match(r"^[\d½¼¾⅓⅔]", body):
+                continue
+            # "1 tsp salt + ½ tsp pepper" is two ingredients
+            ingredients.extend(p.strip() for p in re.split(r"\s\+\s(?=[\d½¼¾⅓⅔])", body) if p.strip())
+        elif section == "steps":
+            if not bulleted and steps and not re.match(r"^[A-Z][^:]{0,40}:", body) and len(body) < 60:
+                steps[-1] += " " + body
+            else:
+                steps.append(body)
+        else:
+            notes.append(body)
+    if not ingredients and not steps:
+        raise RecipeError("Couldn't find ingredients or a method in that text. Check it has an Ingredients and a Method part.")
+    recipe = normalise({
+        "name": name or "Pasted recipe", "servings": servings,
+        "prep_minutes": int(prep.group(1)) if prep else None, "cook_minutes": int(cook.group(1)) if cook else None,
+        "ingredients": ingredients, "steps": steps,
+        "description": " ".join(intro)[:300], "notes": "\n".join(notes),
+    })
+    return recipe
+
+
 PHOTO_URL = "/grocery_saver_photos"
 PHOTO_DIR = "grocery_saver_photos"
 
@@ -374,5 +458,5 @@ async def scan_photo(hass: HomeAssistant, image_b64: str) -> dict[str, Any]:
     return recipe
 
 
-__all__ = ["MEALS", "save_dish_photo", "PHOTO_URL", "PHOTO_DIR", "plan_range", "plan_set", "plan_fill", "plan_shopping", "plan_events", "surprise", "cooked",
+__all__ = ["MEALS", "parse_pasted_text", "save_dish_photo", "PHOTO_URL", "PHOTO_DIR", "plan_range", "plan_set", "plan_fill", "plan_shopping", "plan_events", "surprise", "cooked",
            "rate", "recently_bought", "estimate_cost", "scan_photo", "parse_scan_reply", "_drop_qty"]

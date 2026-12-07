@@ -612,6 +612,18 @@
       } catch (e) { this.set({ photoBusy: false }); this.toast(e.message || String(e)); }
     }
 
+    // ---------- pasted text
+    async readPasted() {
+      const text = this.shadowRoot.querySelector("[data-paste-text]")?.value || "";
+      if (!text.trim()) return this.toast("Paste a recipe in the box first");
+      try {
+        const recipe = await this.ws("parse_text", { text });
+        this.s.error = "";
+        this.edit(recipe);
+        this.toast(`📋 Found ${recipe.ingredients.length} ingredients and ${recipe.steps.length} steps. Check it over, then Save`);
+      } catch (e) { this.toast(e.message || String(e)); }
+    }
+
     // ---------- scan a photo
     async scanPhoto(file) {
       if (!file) return;
@@ -889,10 +901,14 @@
       return `
         ${d.id ? `<div class="back" data-cancel-edit><ha-icon icon="mdi:arrow-left"></ha-icon>Cancel</div>` : ""}
         <h2>${d.id ? `Edit ${esc(d.name)}` : "Add a recipe"}</h2>
-        ${!d.id ? `<div class="box"><h3><ha-icon icon="mdi:camera"></ha-icon>Scan a recipe card or cookbook page</h3>
+        ${!d.id && !d.name ? `<div class="box"><h3><ha-icon icon="mdi:camera"></ha-icon>Scan a recipe card or cookbook page</h3>
           <div class="hint" style="margin-top:0">Take a photo and AI types it in for you to check.</div>
           <div class="actions"><label class="btn" style="margin:0">${s.scanning ? '<span class="spin"></span> Reading…' : '<ha-icon icon="mdi:camera"></ha-icon>Take or choose a photo'}
             <input type="file" accept="image/*" data-scan style="display:none"></label></div></div>
+          <div class="box"><h3><ha-icon icon="mdi:content-paste"></ha-icon>Paste a recipe</h3>
+          <div class="hint" style="margin-top:0">Copy a recipe from Google's AI answer, a message or an email, paste it here, and it's split into ingredients and method for you to check.</div>
+          <textarea data-paste-text placeholder="Paste the whole recipe here…" style="min-height:90px"></textarea>
+          <div class="actions"><button class="btn" data-paste-read><ha-icon icon="mdi:text-recognition"></ha-icon>Read it</button></div></div>
           <div class="hint">Or type it in below. To copy one from a website, use <a href="#" data-tab="online">Find recipes</a> and paste the link.</div>` : ""}
         <label>Name</label><input name="name" value="${esc(d.name)}" placeholder="Nana's apple crumble">
         <div class="row">
@@ -988,6 +1004,7 @@
       on("[data-plan-save]", () => this.addToPlan());
       on("[data-cost]", () => this.workOutCost());
       on("[data-scan]", (el) => this.scanPhoto(el.files && el.files[0]), "change");
+      on("[data-paste-read]", () => this.readPasted());
       on("[data-draft-photo]", (el) => this.dishPhotoForDraft(el.files && el.files[0]), "change");
       on("[data-dish-photo]", (el) => this.dishPhotoForRecipe(el.files && el.files[0]), "change");
       on("[data-week]", (el, e) => {
