@@ -5,7 +5,7 @@ No Home Assistant or network imports here, so it can be unit tested on its own.
 
 from __future__ import annotations
 
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 import re
 from typing import Any
 
@@ -29,6 +29,14 @@ class Product:
     url: str | None = None
     brand: str | None = None
     image: str | None = None
+    # Set by pick_product when the exact size wasn't available:
+    size_note: str | None = None  # e.g. "2L, not 3L"
+    equiv: float | None = None  # price scaled to the size asked for
+
+    @property
+    def compare_price(self) -> float:
+        """Price used to compare stores: the size-adjusted one if sizes differ."""
+        return self.equiv if self.equiv is not None else self.price
 
     def as_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -146,6 +154,68 @@ def match_score(query: str, product_name: str) -> float:
     return hits / len(tokens)
 
 
+_SIZE_RE = re.compile(
+    r"(?:(\d+)\s*[x×]\s*)?(\d+(?:\.\d+)?)\s*(ml|l|litres?|liters?|g|kg|pk|pack|ea|each)\b", re.I
+)
+_UNIT = {"ml": ("ml", 1), "l": ("ml", 1000), "litre": ("ml", 1000), "litres": ("ml", 1000), "liter": ("ml", 1000),
+         "liters": ("ml", 1000), "g": ("g", 1), "kg": ("g", 1000), "pk": ("ea", 1), "pack": ("ea", 1),
+         "ea": ("ea", 1), "each": ("ea", 1)}
+
+
+def parse_sizes(text: str) -> dict[str, float]:
+    """Sizes in a name, by family: {"ml": 2000} for "2L", {"g": 2250} for "6 x 375g"."""
+    out: dict[str, float] = {}
+    for mult, amount, unit in _SIZE_RE.findall(text):
+        fam, factor = _UNIT[unit.lower()]
+        value = float(amount) * factor * (int(mult) if mult else 1)
+        if value > 0:
+            out.setdefault(fam, value)
+    return out
+
+
+def _fmt_size(fam: str, value: float) -> str:
+    if fam == "ml":
+        return f"{value / 1000:g}L" if value >= 1000 else f"{value:g}ml"
+    if fam == "g":
+        return f"{value / 1000:g}kg" if value >= 1000 else f"{value:g}g"
+    return f"{value:g} pack"
+
+
+def _closest_size(item: ListItem, priced: list[Product]) -> Product | None:
+    """No product in the exact size: take the one with the best price per unit
+    among products with every other word, and scale its price to the size asked for."""
+    want = parse_sizes(item.query)
+    if not want:
+        return None
+    words = " ".join(t for t in query_tokens(item.query) if not _is_size(t))
+    if not words:
+        return None
+    best: tuple[float, Product, str, float] | None = None
+    for p in priced[:12]:
+        if match_score(words, p.name) < 1.0 - 1e-9:
+            continue
+        have = parse_sizes(p.name)
+        for fam, amount in want.items():
+            if fam in have:
+                per_unit = p.price / have[fam]
+                # Ignore wildly different sizes (a 375ml can isn't a 3L bottle)
+                ratio = have[fam] / amount
+                if not 0.25 <= ratio <= 4:
+                    continue
+                if best is None or per_unit < best[0]:
+                    best = (per_unit, p, fam, have[fam])
+                break
+    if best is None:
+        return None
+    per_unit, p, fam, have_amount = best
+    amount = want[fam]
+    return replace(
+        p,
+        equiv=round(per_unit * amount, 2),
+        size_note=f"{_fmt_size(fam, have_amount)}, not {_fmt_size(fam, amount)}",
+    )
+
+
 def pick_product(item: ListItem, results: list[Product], store: str) -> Product | None:
     """Choose the product to price an item at one store.
 
@@ -166,7 +236,7 @@ def pick_product(item: ListItem, results: list[Product], store: str) -> Product 
         good = [p for p in top if match_score(item.query, p.name) >= threshold - 1e-9]
         if good:
             return min(good, key=lambda p: p.price)
-    return None
+    return _closest_size(item, priced)
 
 
 def build_basket(
@@ -214,10 +284,12 @@ def build_basket(
                 "was": p.was_price,
                 "special": p.on_special,
                 "url": p.url,
+                "size_note": p.size_note,
+                "equiv": round(p.equiv * item.qty, 2) if p.equiv is not None else None,
                 **{k: v for k, v in verdicts.get(f"{p.store}:{p.product_id}", {}).items()
                    if k in ("verdict", "usual", "low", "reason")},
             }
-            if best is None or p.price < best.price:
+            if best is None or p.compare_price < best.compare_price:
                 best = p
         row: dict[str, Any] = {
             "item": item.query,
@@ -227,7 +299,7 @@ def build_basket(
             "best_price": round(best.price * item.qty, 2) if best else None,
         }
         if len(prices) >= 2:
-            vals = [v["line"] for v in prices.values()]
+            vals = [v["equiv"] if v.get("equiv") is not None else v["line"] for v in prices.values()]
             row["save"] = round(max(vals) - min(vals), 2)
         else:
             row["save"] = 0.0
@@ -237,7 +309,7 @@ def build_basket(
             split_total += best.price * item.qty
             split_by_store[best.store].append(
                 {"item": item.query, "qty": item.qty, "name": best.name, "line": row["best_price"],
-                 "special": best.on_special, "url": best.url, "image": best.image}
+                 "special": best.on_special, "url": best.url, "image": best.image, "size_note": best.size_note}
             )
             v = verdicts.get(f"{best.store}:{best.product_id}", {})
             row["verdict"] = v.get("verdict")
@@ -275,8 +347,8 @@ def build_basket(
             own = per_store.get(best_single)
             if own is None:
                 continue
-            cheapest = min(p.price for p in per_store.values() if p is not None)
-            savings_vs_single += (own.price - cheapest) * item.qty
+            cheapest = min(p.compare_price for p in per_store.values() if p is not None)
+            savings_vs_single += (own.compare_price - cheapest) * item.qty
 
     stores_used = [s for s in stores if split_by_store[s]]
     return {

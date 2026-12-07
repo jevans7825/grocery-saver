@@ -6,6 +6,7 @@ CONF_TODO_ENTITY = "todo_entity"
 CONF_STORES = "stores"
 CONF_CACHE_HOURS = "cache_hours"
 CONF_UPDATE_MINUTES = "update_minutes"
+CONF_NOTIFY = "notify_service"
 
 DEFAULT_TODO_ENTITY = "todo.shopping_list"
 DEFAULT_STORES = ["woolworths", "coles", "aldi"]

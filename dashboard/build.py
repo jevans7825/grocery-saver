@@ -244,7 +244,7 @@ where_to_buy = {
 <h3><font color="{{ col.get(store, '') }}">●</font> {{ store }} <small>· {{ items|count }} item{{ 's' if items|count != 1 }} · ${{ '%.2f' | format(items | sum(attribute='line')) }}</small></h3>
 <table>
 {% for i in items | sort(attribute='item') -%}
-<tr><td>{% if i.image %}<img src="{{ i.image }}">{% endif %}<a href="{{ i.url }}">{{ i.qty ~ ' × ' if i.qty > 1 }}{{ i.item }}</a> {{ vi.get(i.verdict, '') }}<br><small>{{ i.name }}</small></td><td>${{ '%.2f' | format(i.line) }}</td></tr>
+<tr><td>{% if i.image %}<img src="{{ i.image }}">{% endif %}<a href="{{ i.url }}">{{ i.qty ~ ' × ' if i.qty > 1 }}{{ i.item }}</a> {{ vi.get(i.verdict, '') }}<br><small>{{ i.name }}{% if i.size_note %} · <font color="#e67700">{{ i.size_note }}</font>{% endif %}</small></td><td>${{ '%.2f' | format(i.line) }}</td></tr>
 {% endfor %}
 </table>
 {% else %}
@@ -262,10 +262,10 @@ comparison = {
 <table>
 <tr><th>Item</th>{% for k,n in stores %}<th>{{ n }}</th>{% endfor %}<th>Gap</th></tr>
 {% for r in rows | sort(attribute='save', reverse=true) -%}
-<tr><td>{{ r.qty ~ ' × ' if r.qty > 1 }}{{ r.item }}</td>{% for k,n in stores %}{% set p = r.prices.get(k) %}<td>{% if p %}{% if r.cheapest == k %}<strong>${{ '%.2f' | format(p.line) }}</strong>{% else %}${{ '%.2f' | format(p.line) }}{% endif %} {{ vi.get(p.verdict, '') }}{% else %}<small>—</small>{% endif %}</td>{% endfor %}<td>{{ '$%.2f' | format(r.save) if r.save > 0 else '' }}</td></tr>
+<tr><td>{{ r.qty ~ ' × ' if r.qty > 1 }}{{ r.item }}</td>{% for k,n in stores %}{% set p = r.prices.get(k) %}<td>{% if p %}{% if r.cheapest == k %}<strong>${{ '%.2f' | format(p.line) }}</strong>{% else %}${{ '%.2f' | format(p.line) }}{% endif %} {{ vi.get(p.verdict, '') }}{% if p.unit %}<br><small>{{ p.unit }}</small>{% endif %}{% if p.size_note %}<br><small><font color="#e67700">{{ p.size_note }}</font></small>{% endif %}{% else %}<small>—</small>{% endif %}</td>{% endfor %}<td>{{ '$%.2f' | format(r.save) if r.save > 0 else '' }}</td></tr>
 {% endfor %}
 </table>
-<small>Cheapest price for each item in green. Gap is how much you save on that item versus the dearest store.</small>
+<small>Cheapest price for each item in green. Where a store doesn't sell the size you asked for, its closest size is shown in orange and compared on price per litre or kilo. Gap is how much you save on that item versus the dearest store.</small>
 {% else %}
 <small>Nothing to compare yet.</small>
 {% endif %}

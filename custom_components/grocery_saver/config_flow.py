@@ -12,6 +12,7 @@ from homeassistant.helpers import selector
 
 from .const import (
     CONF_CACHE_HOURS,
+    CONF_NOTIFY,
     CONF_STORES,
     CONF_TODO_ENTITY,
     CONF_UPDATE_MINUTES,
@@ -44,6 +45,7 @@ def _schema(defaults: dict[str, Any]) -> vol.Schema:
             vol.Required(CONF_UPDATE_MINUTES, default=defaults.get(CONF_UPDATE_MINUTES, DEFAULT_UPDATE_MINUTES)): selector.NumberSelector(
                 selector.NumberSelectorConfig(min=10, max=1440, step=5, unit_of_measurement="min", mode=selector.NumberSelectorMode.BOX)
             ),
+            vol.Optional(CONF_NOTIFY, description={"suggested_value": defaults.get(CONF_NOTIFY, "")}): selector.TextSelector(),
         }
     )
 
@@ -72,8 +74,14 @@ class GrocerySaverOptionsFlow(OptionsFlow):
     async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         errors: dict[str, str] = {}
         if user_input is not None:
+            notify = (user_input.get(CONF_NOTIFY) or "").strip()
+            if notify.startswith("notify."):
+                notify = notify[len("notify."):]
+            user_input[CONF_NOTIFY] = notify
             if not user_input[CONF_STORES]:
                 errors[CONF_STORES] = "no_stores"
+            elif notify and not self.hass.services.has_service("notify", notify):
+                errors[CONF_NOTIFY] = "bad_notify"
             else:
                 return self.async_create_entry(data=user_input)
         current = {**self.config_entry.data, **self.config_entry.options}

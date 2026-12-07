@@ -155,3 +155,35 @@ async def test_watch_list(hass):
         out = await hass.services.async_call("grocery_saver", "add_item", {"item": "Tim Tam Original 200g", "store": "coles", "product_id": "5"}, blocking=True, return_response=True)
         assert out == {"added": "Tim Tam Original 200g"}
     await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_deal_alert(hass):
+    from pytest_homeassistant_custom_component.common import async_mock_service
+    calls = async_mock_service(hass, "notify", "mobile_app_test")
+    events = []
+    hass.bus.async_listen("grocery_saver_new_deals", lambda e: events.append(e))
+    sl = MockConfigEntry(domain="shopping_list"); sl.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(sl.entry_id)
+    entry = MockConfigEntry(domain="grocery_saver", data={"todo_entity": "todo.shopping_list",
+        "stores": ["woolworths", "coles", "aldi"], "cache_hours": 12, "update_minutes": 60},
+        options={"todo_entity": "todo.shopping_list", "stores": ["woolworths", "coles", "aldi"],
+                 "cache_hours": 12, "update_minutes": 60, "notify_service": "mobile_app_test"})
+    entry.add_to_hass(hass)
+    with patch("custom_components.grocery_saver.stores.StoreClient.search", fake_search):
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        await hass.async_block_till_done(wait_background_tasks=True)
+        coord = entry.runtime_data
+        # Tim Tams usually $6 at Woolworths for two months, now $3
+        coord._history["woolworths:4"] = {"name": "Tim Tams", "first": "2026-01-01", "last": "2026-01-01",
+                                          "points": [["2026-01-01", 6.0, None]]}
+        coord.watch_add("Tim Tams")
+        await hass.async_block_till_done(wait_background_tasks=True)
+        await coord.async_price_watch()
+        await hass.async_block_till_done()
+        assert hass.states.get("sensor.grocery_saver_watch_list_deals").state == "1"
+        assert len(calls) == 1 and "Tim Tams: $3.00 at Woolworths" in calls[0].data["message"], calls
+        assert len(events) == 1
+        # same deal next night: no repeat alert
+        await coord.async_price_watch()
+        assert len(calls) == 1
+    await hass.config_entries.async_unload(entry.entry_id)

@@ -8,7 +8,8 @@
           "todo_entity": "Shopping list",
           "stores": "Stores to compare",
           "cache_hours": "Re-check each item's price after",
-          "update_minutes": "Check the list every"
+          "update_minutes": "Check the list every",
+          "notify_service": "Phone alerts for new deals (notify service, e.g. mobile_app_my_phone)"
         }
       }
     },
@@ -27,12 +28,14 @@
           "todo_entity": "Shopping list",
           "stores": "Stores to compare",
           "cache_hours": "Re-check each item's price after",
-          "update_minutes": "Check the list every"
+          "update_minutes": "Check the list every",
+          "notify_service": "Phone alerts for new deals (notify service, e.g. mobile_app_my_phone)"
         }
       }
     },
     "error": {
-      "no_stores": "Pick at least one store."
+      "no_stores": "Pick at least one store.",
+      "bad_notify": "That notify service doesn't exist."
     }
   },
   "services": {

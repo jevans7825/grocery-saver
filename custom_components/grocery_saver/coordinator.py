@@ -33,6 +33,7 @@ from .compare import (
 )
 from .const import (
     CONF_CACHE_HOURS,
+    CONF_NOTIFY,
     CONF_STORES,
     CONF_TODO_ENTITY,
     CONF_UPDATE_MINUTES,
@@ -63,6 +64,8 @@ class GrocerySaverCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self.todo_entity: str = opts.get(CONF_TODO_ENTITY, DEFAULT_TODO_ENTITY)
         self.stores: list[str] = [s for s in opts.get(CONF_STORES, DEFAULT_STORES) if s in CLIENTS]
         self.cache_seconds = float(opts.get(CONF_CACHE_HOURS, DEFAULT_CACHE_HOURS)) * 3600
+        self.notify_service: str = (opts.get(CONF_NOTIFY) or "").strip()
+        self._notified: list[str] = []
         super().__init__(
             hass,
             _LOGGER,
@@ -224,6 +227,38 @@ class GrocerySaverCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self.watch_result["fake"] = [f for r in rows for f in r.get("fake", [])]
         self.watch_result["pending"] = [r["item"] for r in rows if r.get("pending")]
 
+    async def _announce_deals(self) -> None:
+        """Tell the user about deals that weren't there last night."""
+        deals = self.watch_result.get("deals", [])
+        keys = [f"{d['item']}|{d['store']}|{d['price']}" for d in deals]
+        new = [d for d, k in zip(deals, keys) if k not in self._notified]
+        self._notified = keys
+        if not new:
+            return
+        self.hass.bus.async_fire(f"{DOMAIN}_new_deals", {"deals": new})
+        if not self.notify_service:
+            return
+        names = {"woolworths": "Woolworths", "coles": "Coles", "aldi": "Aldi"}
+        lines = [
+            f"{'🔥' if d['verdict'] == 'great' else '✅'} {d['item']}: ${d['price']:.2f} at {names.get(d['store'], d['store'])}"
+            + (f" (usually ${d['usual']:.2f})" if d.get("usual") else "")
+            for d in new[:8]
+        ]
+        if len(new) > 8:
+            lines.append(f"…and {len(new) - 8} more")
+        try:
+            await self.hass.services.async_call(
+                "notify",
+                self.notify_service,
+                {"title": f"🛒 {len(new)} grocery deal{'s' if len(new) != 1 else ''} on your regulars",
+                 "message": "\n".join(lines),
+                 "data": {"clickAction": "/dashboard-groceries/groceries", "url": "/dashboard-groceries/groceries",
+                          "tag": "grocery_saver_deals"}},
+                blocking=True,
+            )
+        except Exception as err:  # noqa: BLE001 - a broken notify target must not break pricing
+            _LOGGER.warning("Couldn't send deal alert via notify.%s: %s", self.notify_service, err)
+
     async def async_price_watch(self, only: list[str] | None = None) -> None:
         """Price the watch list (or just `only` items) and work out genuine deals."""
         if self.watch_running and only is None:
@@ -249,10 +284,11 @@ class GrocerySaverCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     record_price(self._history, p, today)
                     v = price_verdict(self._history, p, today)
                     entry = {"store": store, "name": p.name, "price": p.price, "was": p.was_price, "unit": p.unit_price,
+                             "size_note": p.size_note, "compare": p.compare_price,
                              "special": p.on_special, "url": p.url, "image": p.image, "product_id": p.product_id,
                              **{k: v[k] for k in ("verdict", "usual", "low", "reason") if k in v}}
                     row["prices"][store] = entry
-                    if best is None or p.price < best["price"]:
+                    if best is None or p.compare_price < best["compare"]:
                         best = entry
                     if v.get("verdict") == "not_a_deal":
                         row["fake"].append({"item": item.query, **entry})
@@ -269,6 +305,8 @@ class GrocerySaverCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             if only is None:
                 self.watch_result["last_run"] = dt_util.now().isoformat()
             self._recount_watch()
+            if only is None:
+                await self._announce_deals()
         finally:
             if only is None:
                 self.watch_running = False
@@ -277,7 +315,8 @@ class GrocerySaverCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
     def _save(self) -> None:
         self._store.async_delay_save(lambda: {**self._cache, "_pins": self._pins, "_history": self._history,
-                     "_watch": self.watch, "_watch_result": self.watch_result}, 30)
+                     "_watch": self.watch, "_watch_result": self.watch_result,
+                     "_notified": self._notified}, 30)
 
     async def async_load(self) -> None:
         saved = await self._store.async_load() or {}
@@ -287,6 +326,7 @@ class GrocerySaverCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._history = saved.get("_history", {})
         self.watch = saved.get("_watch", [])
         self.watch_result = saved.get("_watch_result", {})
+        self._notified = saved.get("_notified", [])
 
     @callback
     def async_start_listening(self) -> None:

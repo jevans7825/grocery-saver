@@ -104,6 +104,28 @@ def test_rank_search_no_size_only_matches():
     res = c.rank_search("nutella 2kg", {"aldi": [P("aldi","1","Mandarins 1kg",3.99), P("aldi","2","Ferrero Nutella 900g",11.99)]})
     assert [p.product_id for p in res] == ["2"]
 
+def test_sizes_and_closest():
+    assert c.parse_sizes("Farmdale Full Cream Milk 2L") == {"ml": 2000}
+    assert c.parse_sizes("Coke 10 x 375ml") == {"ml": 3750}
+    assert c.parse_sizes("Woolworths 12 Pack Large Free Range Eggs 600g") == {"ea": 12, "g": 600}
+    item = c.parse_item("Full cream milk 3L")
+    aldi = [P("aldi","1","Farmdale Full Cream Milk 2L",3.39), P("aldi","2","Farmdale Full Cream Milk 1L",1.99),
+            P("aldi","9","Farmdale Light Milk 2L",3.0)]
+    p = c.pick_product(item, aldi, "aldi")
+    assert p.product_id == "1" and p.equiv == 5.08 and p.size_note == "2L, not 3L", p
+    # exact size still wins and has no note
+    p = c.pick_product(item, aldi + [P("aldi","3","Farmdale Full Cream Milk 3L",4.95)], "aldi")
+    assert p.product_id == "3" and p.size_note is None
+    # silly sizes rejected
+    assert c.pick_product(c.parse_item("Coke 10L"), [P("aldi","4","Coke 375ml",1.0)], "aldi") is None
+    # basket compares on the size-adjusted price
+    woolies = P("woolworths","5","Woolworths Full Cream Milk 3L",4.95)
+    aldi_p = c.pick_product(item, aldi, "aldi")
+    b = c.build_basket([item], {item.raw: {"woolworths": woolies, "aldi": aldi_p}}, ["woolworths", "aldi"])
+    row = b["rows"][0]
+    assert row["cheapest"] == "woolworths" and row["prices"]["aldi"]["size_note"] == "2L, not 3L"
+    assert row["prices"]["aldi"]["equiv"] == 5.08 and row["save"] == 0.13
+
 if __name__ == "__main__":
     for k, f in list(globals().items()):
         if k.startswith("test_"): f(); print("ok", k)
