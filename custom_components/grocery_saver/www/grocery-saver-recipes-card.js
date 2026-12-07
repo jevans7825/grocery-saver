@@ -29,7 +29,7 @@
   };
   const clock = (secs) => { secs = Math.max(0, Math.round(secs)); const h = Math.floor(secs / 3600); const m = Math.floor((secs % 3600) / 60); const s2 = secs % 60;
     return h ? `${h}:${String(m).padStart(2, "0")}:${String(s2).padStart(2, "0")}` : `${m}:${String(s2).padStart(2, "0")}`; };
-  const safeUrl = (u) => (/^https?:\/\//i.test(u || "") ? u : "");
+  const safeUrl = (u) => (/^https?:\/\//i.test(u || "") || /^\/grocery_saver_photos\/[\w.-]+$/.test(u || "") ? u : "");
 
   const CSS = `
   :host { display:block; }
@@ -69,6 +69,10 @@
   .fav { position:absolute; top:6px; right:8px; color:#ffca28; --mdc-icon-size:20px; filter: drop-shadow(0 1px 2px rgba(0,0,0,.6)); }
   .empty { text-align:center; padding:30px 10px; color: var(--secondary-text-color); }
   .empty > ha-icon { --mdc-icon-size:48px; display:block; margin:0 auto 8px; opacity:.5; }
+  .photo-pick { display:flex; gap:12px; align-items:center; flex-wrap:wrap; margin-bottom:8px; }
+  .photo-prev { width:120px; height:90px; border-radius:12px; background: var(--divider-color) center/cover no-repeat; display:flex; align-items:center; justify-content:center; color: var(--secondary-text-color); }
+  .photo-prev.busy { opacity:.5; }
+  .photo-btns { display:flex; gap:8px; flex-wrap:wrap; }
   .hero { border-radius:14px; aspect-ratio: 16/7; background: var(--divider-color) center/cover no-repeat; margin-bottom:12px; }
   h2 { margin:4px 0 4px; font-size:24px; }
   h3.cat { margin:16px 0 8px; }
@@ -352,6 +356,14 @@
     }
 
     async saveDraft() {
+      const recipe = this.readDraft();
+      if (!recipe.name) return this.set({ error: "Give the recipe a name" });
+      delete recipe.saved; delete recipe.partial; delete recipe.saved_id;
+      await this.saveRecipe(recipe);
+    }
+
+    // Copy what's typed in the editor into the draft, so a redraw keeps it.
+    readDraft() {
       const root = this.shadowRoot;
       const v = (n) => root.querySelector(`[name="${n}"]`)?.value ?? "";
       const recipe = {
@@ -364,9 +376,7 @@
         family: root.querySelector('[name="family"]')?.checked || false,
       };
       this.s.draft = { ...recipe };
-      if (!recipe.name) return this.set({ error: "Give the recipe a name" });
-      delete recipe.saved; delete recipe.partial; delete recipe.saved_id;
-      await this.saveRecipe(recipe);
+      return recipe;
     }
 
     async deleteRecipe() {
@@ -550,23 +560,64 @@
       } catch (e) { this.toast(e.message || String(e)); }
     }
 
+    // ---------- photos
+    shrink(file, max) {
+      return new Promise((resolve, reject) => {
+        const url = URL.createObjectURL(file);
+        const img = new Image();
+        img.onload = () => {
+          const scale = Math.min(1, max / Math.max(img.width, img.height));
+          const c = document.createElement("canvas");
+          c.width = Math.round(img.width * scale); c.height = Math.round(img.height * scale);
+          c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+          URL.revokeObjectURL(url);
+          resolve(c.toDataURL("image/jpeg", 0.85));
+        };
+        img.onerror = () => { URL.revokeObjectURL(url); reject(new Error("Couldn't open that picture")); };
+        img.src = url;
+      });
+    }
+
+    // Photo of the dish, for the editor: fills in the photo field without losing what's typed.
+    async dishPhotoForDraft(file) {
+      if (!file) return;
+      const root = this.shadowRoot;
+      const box = root.querySelector("[data-photo-preview]");
+      if (box) box.classList.add("busy");
+      try {
+        const { url } = await this.ws("photo", { image: await this.shrink(file, 1600) });
+        if (this.s.view !== "edit") return;
+        this.readDraft();
+        this.s.draft.image = url;
+        this.toast("📷 Photo added. Save the recipe to keep it");
+      } catch (e) {
+        if (this.s.view === "edit") this.readDraft();
+        this.toast(e.message || String(e));
+      }
+      root.querySelector("[data-photo-preview]")?.classList.remove("busy");
+    }
+
+    // Photo of the dish straight from a saved recipe's page.
+    async dishPhotoForRecipe(file) {
+      const r = this.s.recipe;
+      if (!file || !r || !r.id) return;
+      this.set({ photoBusy: true });
+      try {
+        const { url } = await this.ws("photo", { image: await this.shrink(file, 1600) });
+        const saved = await this.ws("save", { recipe: { ...r, image: url } });
+        this.s.photoBusy = false;
+        await this.load();
+        await this.show(saved, false);
+        this.toast("📷 Photo saved");
+      } catch (e) { this.set({ photoBusy: false }); this.toast(e.message || String(e)); }
+    }
+
     // ---------- scan a photo
     async scanPhoto(file) {
       if (!file) return;
       this.set({ scanning: true, error: "" });
       try {
-        const image = await new Promise((resolve, reject) => {
-          const img = new Image();
-          img.onload = () => {
-            const scale = Math.min(1, 2000 / Math.max(img.width, img.height));
-            const c = document.createElement("canvas");
-            c.width = Math.round(img.width * scale); c.height = Math.round(img.height * scale);
-            c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
-            resolve(c.toDataURL("image/jpeg", 0.85));
-          };
-          img.onerror = () => reject(new Error("Couldn't open that picture"));
-          img.src = URL.createObjectURL(file);
-        });
+        const image = await this.shrink(file, 2000);
         const recipe = await this.ws("scan", { image });
         this.s.scanning = false;
         this.edit(recipe);
@@ -712,6 +763,8 @@
             <button class="btn" data-cook><ha-icon icon="mdi:chef-hat"></ha-icon>Start cooking</button>
             <button class="btn ghost" data-cooked-open><ha-icon icon="mdi:check-circle-outline"></ha-icon>I cooked this</button>
             <button class="btn ghost" data-plan-open><ha-icon icon="mdi:calendar-plus"></ha-icon>Add to plan</button>
+            <label class="btn ghost">${s.photoBusy ? '<span class="spin"></span> Saving…' : `<ha-icon icon="mdi:camera"></ha-icon>${img ? "New photo" : "Add photo"}`}
+              <input type="file" accept="image/*" data-dish-photo style="display:none"></label>
             <button class="btn ghost" data-delete><ha-icon icon="mdi:delete-outline"></ha-icon>Delete</button>`}
           ${s.online ? `<button class="btn ghost" data-cook><ha-icon icon="mdi:chef-hat"></ha-icon>Start cooking</button>` : ""}
         </div>
@@ -858,7 +911,17 @@
         <textarea name="steps" placeholder="Heat the oven to 180°C.&#10;Peel and slice the apples.">${esc(d.steps)}</textarea>
         <label>Short description</label><input name="description" value="${esc(d.description)}">
         <label>Tags, separated by commas</label><input name="tags" value="${esc(d.tags)}" placeholder="Dessert, Christmas">
-        <label>Photo link (optional)</label><input name="image" value="${esc(d.image)}" placeholder="https://…">
+        <label>Photo of the dish (optional)</label>
+        <div class="photo-pick">
+          <div class="photo-prev" data-photo-preview style="${safeUrl(d.image) ? `background-image:url('${esc(safeUrl(d.image))}')` : ""}">${safeUrl(d.image) ? "" : '<ha-icon icon="mdi:image-outline"></ha-icon>'}</div>
+          <div class="photo-btns">
+            <label class="btn" style="margin:0"><ha-icon icon="mdi:camera"></ha-icon>Take photo
+              <input type="file" accept="image/*" capture="environment" data-draft-photo style="display:none"></label>
+            <label class="btn ghost" style="margin:0"><ha-icon icon="mdi:image-multiple"></ha-icon>Choose from phone
+              <input type="file" accept="image/*" data-draft-photo style="display:none"></label>
+          </div>
+        </div>
+        <input name="image" value="${esc(d.image)}" placeholder="…or paste a photo link https://…">
         <label>Notes and tips</label><textarea name="notes" style="min-height:70px">${esc(d.notes)}</textarea>
         <label class="toggle"><input type="checkbox" name="family" ${d.family ? "checked" : ""}> Family recipe</label>
         ${s.error ? `<div class="err">${esc(s.error)}</div>` : ""}
@@ -925,6 +988,8 @@
       on("[data-plan-save]", () => this.addToPlan());
       on("[data-cost]", () => this.workOutCost());
       on("[data-scan]", (el) => this.scanPhoto(el.files && el.files[0]), "change");
+      on("[data-draft-photo]", (el) => this.dishPhotoForDraft(el.files && el.files[0]), "change");
+      on("[data-dish-photo]", (el) => this.dishPhotoForRecipe(el.files && el.files[0]), "change");
       on("[data-week]", (el, e) => {
         e.preventDefault();
         const d = Number(el.dataset.week);
