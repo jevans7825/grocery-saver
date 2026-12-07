@@ -117,6 +117,8 @@ class GrocerySaverCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._list_listeners: list[Any] = []
         self._list_lock = asyncio.Lock()
         self.receipts: Any = None  # ReceiptBook, set in async_setup_entry
+        self.weekly_budget: float = 0.0
+        self.budget_alerted: list[str] = []
 
     async def async_search(self, query: str) -> list[Product]:
         """Search every store for a product and keep the merged results."""
@@ -373,7 +375,8 @@ class GrocerySaverCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                      "_watch": self.watch, "_watch_result": self.watch_result,
                      "_notified": self._notified,
                      "_meta": self.meta, "_bought": self.bought, "_done_seen": sorted(self._done_seen),
-                     "_done_seeded": self._done_seeded, "_list_order": self.list_order}, 30)
+                     "_done_seeded": self._done_seeded, "_list_order": self.list_order,
+                     "_budget": self.weekly_budget, "_budget_alerted": self.budget_alerted}, 30)
 
     async def async_load(self) -> None:
         saved = await self._store.async_load() or {}
@@ -393,6 +396,8 @@ class GrocerySaverCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._done_seen = set(saved.get("_done_seen", []))
         self._done_seeded = saved.get("_done_seeded", False)
         self.list_order = saved.get("_list_order", "aisle")
+        self.weekly_budget = float(saved.get("_budget") or 0)
+        self.budget_alerted = saved.get("_budget_alerted", [])
 
     @callback
     def async_start_listening(self) -> None:

@@ -76,6 +76,21 @@
   .edit td input.q { width:46px; }
   .edit td input.p { width:70px; }
   .toast { position:sticky; bottom:8px; margin-top:10px; background: var(--primary-text-color); color: var(--card-background-color); padding:10px 14px; border-radius:10px; font-size:14px; }
+  .ins { display:grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap:10px; margin-top:14px; }
+  .box { border:1px solid var(--divider-color); border-radius:14px; padding:12px; }
+  .h { font-weight:600; font-size:14px; margin-bottom:8px; }
+  .kv { display:flex; justify-content:space-between; gap:8px; font-size:14px; margin:6px 0 3px; }
+  .bar2 { height:8px; border-radius:4px; background: var(--divider-color); overflow:hidden; }
+  .bar2 > div { height:100%; border-radius:4px; }
+  .cols { display:flex; gap:8px; align-items:flex-end; }
+  .col { flex:1; text-align:center; }
+  .colbar { height:80px; display:flex; align-items:flex-end; }
+  .colbar > div { width:100%; background: var(--gs-accent); border-radius:6px 6px 0 0; min-height:2px; }
+  .col .sm { font-size:11px; }
+  a[data-editbudget] { color: var(--primary-color); cursor:pointer; text-decoration:underline; }
+  .row2 { display:flex; gap:8px; align-items:center; }
+  .row2 input { font: inherit; color: var(--primary-text-color); background: var(--secondary-background-color);
+    border:1px solid var(--divider-color); border-radius:8px; padding:7px 10px; width:110px; }
   .empty { text-align:center; color: var(--secondary-text-color); padding:20px 0 6px; font-size:14px; }
   `;
 
@@ -102,7 +117,7 @@
     async load() {
       try {
         const r = await this.ws("list");
-        this.set({ receipts: r.receipts, month: r.month, error: "" });
+        this.set({ receipts: r.receipts, month: r.month, stats: r.stats, error: "" });
       } catch (e) {
         this.set({ error: `Couldn't load receipts: ${e.message || e}. Is Grocery Saver up to date?` });
       }
@@ -186,6 +201,53 @@
       this.load();
     }
 
+    insights() {
+      const st = this.s.stats;
+      if (!st) return "";
+      const w = st.week, m = st.month;
+      const bar = (pct, colour) => `<div class="bar2"><div style="width:${Math.min(100, Math.max(2, pct))}%;background:${colour}"></div></div>`;
+      let budget;
+      if (this.s.editBudget) {
+        budget = `<div class="row2"><input class="budget" type="number" min="0" step="5" value="${w.budget || ""}" placeholder="e.g. 250">
+          <button class="btn small" data-savebudget>Save</button><button class="btn ghost small" data-cancelbudget>Cancel</button></div>`;
+      } else if (w.budget) {
+        const over = w.spend > w.budget;
+        budget = `<div class="kv"><span>This week</span><b class="${over ? "bad" : ""}">${money(w.spend)} <span class="muted">of ${money(w.budget)}</span></b></div>
+          ${bar(w.pct, over ? "#e8590c" : w.pct >= 80 ? "#f59f00" : "#2f9e44")}
+          <div class="muted">${over ? `${money(-w.left)} over budget` : `${money(w.left)} left until Sunday`} · <a data-editbudget>change budget</a></div>`;
+      } else {
+        budget = `<div class="kv"><span>This week</span><b>${money(w.spend)}</b></div><div class="muted"><a data-editbudget>Set a weekly budget</a> to get a heads-up at 80% and 100%.</div>`;
+      }
+      const maxM = Math.max(1, ...st.months.map((x) => x.total));
+      const months = st.months.map((x) => {
+        const label = new Date(x.month + "-15").toLocaleDateString(undefined, { month: "short" });
+        return `<div class="col"><div class="colbar"><div style="height:${Math.round(100 * x.total / maxM)}%"></div></div>
+          <div class="muted">${label}</div><div class="sm">${x.total ? "$" + Math.round(x.total) : ""}</div></div>`;
+      }).join("");
+      const list = (rows, colourFn) => {
+        const mx = Math.max(1, ...rows.map((x) => x.total));
+        return rows.slice(0, 6).map((x) => `<div class="kv"><span>${esc(x.name)}</span><span>${money(x.total)}</span></div>
+          ${bar(100 * x.total / mx, colourFn(x))}`).join("");
+      };
+      const storeCol = (x) => { const k = x.name.toLowerCase(); return k.includes("aldi") ? COLOURS.aldi : k.includes("wool") ? COLOURS.woolworths : k.includes("coles") ? COLOURS.coles : "#6c757d"; };
+      return `<div class="ins">
+        <div class="box">${budget}</div>
+        ${m.saved ? `<div class="box"><div class="kv"><span>Shopping smart this month</span><b class="${m.saved >= 0 ? "good" : "bad"}">${m.saved >= 0 ? "saved " : "cost "}${money(Math.abs(m.saved))}</b></div>
+          <div class="muted">vs buying the same products at the next cheapest store</div></div>` : ""}
+        ${st.months.some((x) => x.total) ? `<div class="box"><div class="h">Last 6 months</div><div class="cols">${months}</div></div>` : ""}
+        ${st.by_store.length ? `<div class="box"><div class="h">This month by store</div>${list(st.by_store, storeCol)}</div>` : ""}
+        ${st.by_aisle.length ? `<div class="box"><div class="h">This month by aisle</div>${list(st.by_aisle, () => "var(--gs-accent)")}</div>` : ""}
+      </div>`;
+    }
+
+    async saveBudget() {
+      const v = Number(this.shadowRoot.querySelector("input.budget")?.value || 0);
+      await this.ws("budget", { budget: v });
+      this.set({ editBudget: false });
+      this.toast(v ? `Weekly budget set to ${money(v)}` : "Budget turned off");
+      this.load();
+    }
+
     listView() {
       const s = this.s, m = s.month;
       const mname = m ? new Date(m.month + "-15").toLocaleDateString(undefined, { month: "long" }) : "";
@@ -213,6 +275,8 @@
         <input type="file" accept="image/*" hidden>
         ${s.busy ? `<div class="status"><ha-icon class="spin" icon="mdi:loading"></ha-icon>Reading your receipt. This takes about 20 seconds.</div>` : ""}
         ${s.error ? `<div class="err">${esc(s.error)}</div>` : ""}
+        ${this.insights()}
+        <div class="h" style="margin-top:14px">Receipts</div>
         <div class="list">${rows || `<div class="empty">No receipts yet. Snap one after your next shop and I'll check what it would have cost at the other stores.</div>`}</div>`;
     }
 
@@ -298,6 +362,9 @@
       on("[data-save]", () => this.saveEdit());
       on("[data-add]", () => this.addPicked());
       on("[data-delete]", () => this.deleteReceipt());
+      on("[data-editbudget]", () => this.set({ editBudget: true }));
+      on("[data-cancelbudget]", () => this.set({ editBudget: false }));
+      on("[data-savebudget]", () => this.saveBudget());
       on("[data-watchall]", async () => {
         const r = await this.ws("watch", { receipt_id: this.s.receipt.id });
         const n = (r.added || []).length;

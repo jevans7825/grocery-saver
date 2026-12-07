@@ -104,7 +104,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_e
     entities.append(SearchResultsSensor(coordinator, entry))
     entities.append(WatchDealsSensor(coordinator, entry))
     entities += [ShoppingListSensor(coordinator, entry), BuyAgainSensor(coordinator, entry),
-                 EditingSensor(coordinator, entry), GrocerySpendSensor(coordinator, entry)]
+                 EditingSensor(coordinator, entry), GrocerySpendSensor(coordinator, entry),
+                 WeekSpendSensor(coordinator, entry)]
     async_add_entities(entities)
 
 
@@ -326,7 +327,7 @@ class GrocerySpendSensor(CoordinatorEntity[GrocerySaverCoordinator], SensorEntit
     _attr_device_class = SensorDeviceClass.MONETARY
     _attr_native_unit_of_measurement = "AUD"
     _attr_suggested_display_precision = 2
-    _unrecorded_attributes = BIG_ATTRS | {"last_receipt"}
+    _unrecorded_attributes = BIG_ATTRS | {"last_receipt", "by_store", "by_aisle", "months"}
 
     def __init__(self, coordinator: GrocerySaverCoordinator, entry: ConfigEntry) -> None:
         super().__init__(coordinator)
@@ -354,6 +355,29 @@ class GrocerySpendSensor(CoordinatorEntity[GrocerySaverCoordinator], SensorEntit
         from homeassistant.util import dt as dt_util
 
         book = self.coordinator.receipts
-        _, count = book.month_spend(dt_util.now().strftime("%Y-%m"))
+        st = book.stats(dt_util.now().date(), self.coordinator.weekly_budget)
         last = book.listing()[:1]
-        return {"receipts": count, "last_receipt": last[0] if last else None}
+        return {"receipts": st["month"]["count"], "saved": st["month"]["saved"], "by_store": st["by_store"],
+                "by_aisle": st["by_aisle"], "months": st["months"], "last_receipt": last[0] if last else None}
+
+
+class WeekSpendSensor(GrocerySpendSensor):
+    """Spend this week (Mon-Sun) from scanned receipts, against the weekly budget."""
+
+    _attr_name = "Grocery spend this week"
+
+    def __init__(self, coordinator: GrocerySaverCoordinator, entry: ConfigEntry) -> None:
+        super().__init__(coordinator, entry)
+        self._attr_unique_id = f"{entry.entry_id}_grocery_spend_week"
+
+    @property
+    def native_value(self) -> float:
+        from homeassistant.util import dt as dt_util
+
+        return self.coordinator.receipts.stats(dt_util.now().date())["week"]["spend"]
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        from homeassistant.util import dt as dt_util
+
+        return self.coordinator.receipts.stats(dt_util.now().date(), self.coordinator.weekly_budget)["week"]

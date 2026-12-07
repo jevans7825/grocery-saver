@@ -43,9 +43,8 @@ async def ws_list(hass, connection, msg) -> None:
     from homeassistant.util import dt as dt_util
 
     book = get_receipts(hass)
-    month = dt_util.now().strftime("%Y-%m")
-    spend, count = book.month_spend(month)
-    connection.send_result(msg["id"], {"receipts": book.listing(), "month": {"month": month, "spend": spend, "count": count}})
+    st = book.stats(dt_util.now().date(), book.coordinator.weekly_budget)
+    connection.send_result(msg["id"], {"receipts": book.listing(), "month": st["month"], "stats": st})
 
 
 @websocket_api.websocket_command({vol.Required("type"): "grocery_saver/receipts/get", vol.Required("receipt_id"): str,
@@ -102,6 +101,20 @@ async def ws_watch(hass, connection, msg) -> None:
     await _run(connection, msg, _w())
 
 
+@websocket_api.websocket_command({vol.Required("type"): "grocery_saver/receipts/budget", vol.Required("budget"): vol.Coerce(float)})
+@websocket_api.async_response
+async def ws_budget(hass, connection, msg) -> None:
+    book = get_receipts(hass)
+    coord = book.coordinator
+    coord.weekly_budget = max(0.0, msg["budget"])
+    coord.budget_alerted = []
+    coord._save()
+    book._changed()
+    coord.async_update_listeners()
+    await book._check_budget()
+    connection.send_result(msg["id"], {"budget": coord.weekly_budget})
+
+
 @websocket_api.websocket_command({vol.Required("type"): "grocery_saver/receipts/delete", vol.Required("receipt_id"): str})
 @websocket_api.async_response
 async def ws_delete(hass, connection, msg) -> None:
@@ -137,7 +150,7 @@ async def _register_card(hass: HomeAssistant) -> None:
 
 def async_setup_receipt_commands(hass: HomeAssistant) -> None:
     """Websocket commands and services (once per HA start)."""
-    for cmd in (ws_list, ws_get, ws_scan, ws_update, ws_delete, ws_to_list, ws_toggle, ws_watch):
+    for cmd in (ws_list, ws_get, ws_scan, ws_update, ws_delete, ws_to_list, ws_toggle, ws_watch, ws_budget):
         websocket_api.async_register_command(hass, cmd)
 
     async def _scan_file(call: ServiceCall) -> ServiceResponse:
