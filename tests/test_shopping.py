@@ -129,3 +129,20 @@ async def test_shopping_list_services(hass):
         assert {r["summary"] for r in st.attributes["rows"]} == {"3 x Milk 2L", "Tim Tams", "Eggs", "2 x Bread"}
         assert st.attributes["rows"][0]["group"] == "Aldi"
     assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_watch_add_many_and_rows(hass):
+    with patch("custom_components.grocery_saver.stores.StoreClient.search", fake_search):
+        entry = await _setup(hass)
+        await hass.services.async_call("grocery_saver", "watch_add", {"items": "Milk 2L, Tim Tams, Unicorn steaks"}, blocking=True)
+        await hass.async_block_till_done(wait_background_tasks=True)
+        rows = hass.states.get("sensor.grocery_saver_watch_list_deals").attributes["rows"]
+        by = {r["item"]: r for r in rows}
+        assert by["Milk 2L"]["status"] == "priced" and by["Milk 2L"]["store"] == "Aldi" and by["Milk 2L"]["price"] == 3.39
+        assert by["Tim Tams"]["status"] == "priced" and set(by["Tim Tams"]["prices"]) == {"woolworths", "coles"}
+        assert by["Unicorn steaks"]["status"] == "not_found"
+        assert rows[-1]["item"] == "Unicorn steaks"
+        await hass.services.async_call("grocery_saver", "watch_remove", {"item": "tim tams"}, blocking=True)
+        await hass.async_block_till_done()
+        assert [r["item"] for r in hass.states.get("sensor.grocery_saver_watch_list_deals").attributes["rows"]] == ["Milk 2L", "Unicorn steaks"]
+    assert await hass.config_entries.async_unload(entry.entry_id)

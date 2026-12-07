@@ -223,6 +223,7 @@ class WatchDealsSensor(CoordinatorEntity[GrocerySaverCoordinator], SensorEntity)
             "deals": r.get("deals", []),
             "fake": r.get("fake", []),
             "pending": r.get("pending", []),
+            "rows": self.coordinator.watch_view(),
         }
 
 

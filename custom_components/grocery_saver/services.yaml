@@ -184,3 +184,16 @@ scan_receipt:
       example: /media/receipts/aldi.jpg
       selector:
         text:
+watch_add:
+  fields:
+    items:
+      required: true
+      example: "milk 2L, eggs"
+      selector:
+        text:
+watch_remove:
+  fields:
+    item:
+      required: true
+      selector:
+        text:
