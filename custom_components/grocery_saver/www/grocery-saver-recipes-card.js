@@ -7,6 +7,8 @@
   const esc = (s) =>
     String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const mins = (m) => (!m ? "" : m < 60 ? `${m} min` : `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ""}`);
+  const CATS = [["Breakfast", "🥞"], ["Lunch", "🥪"], ["Dinner", "🍲"], ["Dessert", "🍰"], ["Baking", "🧁"], ["Snacks", "🥨"], ["Sides", "🥗"], ["Drinks", "🥤"]];
+  const catIcon = (c) => (CATS.find(([n]) => n === c) || [0, "🍽️"])[1];
   const safeUrl = (u) => (/^https?:\/\//i.test(u || "") ? u : "");
 
   const CSS = `
@@ -49,6 +51,8 @@
   .empty > ha-icon { --mdc-icon-size:48px; display:block; margin:0 auto 8px; opacity:.5; }
   .hero { border-radius:14px; aspect-ratio: 16/7; background: var(--divider-color) center/cover no-repeat; margin-bottom:12px; }
   h2 { margin:4px 0 4px; font-size:24px; }
+  h3.cat { margin:16px 0 8px; }
+  select { appearance:auto; }
   h3 { margin:18px 0 8px; font-size:17px; display:flex; align-items:center; gap:8px; }
   .sub { color: var(--secondary-text-color); font-size:14px; }
   .facts { display:flex; gap:14px; flex-wrap:wrap; margin:10px 0; font-size:14px; }
@@ -86,7 +90,7 @@
       super();
       this.attachShadow({ mode: "open" });
       this.s = {
-        view: "list", recipes: [], loaded: false, filter: "", tag: "", onlyFamily: false,
+        view: "list", recipes: [], loaded: false, filter: "", cat: "", onlyFamily: false,
         recipe: null, online: false, servings: null, rows: [], done: {},
         query: "", results: [], searching: false, importUrl: "", importing: false,
         draft: null, toast: "", error: "", busy: false,
@@ -226,6 +230,7 @@
         servings: Number(v("servings")) || null, prep_minutes: Number(v("prep")) || null,
         cook_minutes: Number(v("cook")) || null, tags: v("tags"), image: v("image").trim(),
         ingredients: v("ingredients"), steps: v("steps"), notes: v("notes"),
+        category: v("category"),
         family: root.querySelector('[name="family"]')?.checked || false,
       };
       this.s.draft = { ...recipe };
@@ -314,23 +319,26 @@
       const s = this.s;
       if (!s.loaded) return `<div class="empty"><span class="spin"></span></div>`;
       const f = s.filter.toLowerCase();
-      const tags = [...new Set(s.recipes.flatMap((r) => r.tags || []))].sort().slice(0, 16);
       const list = s.recipes.filter((r) =>
         (!f || r.name.toLowerCase().includes(f) || (r.tags || []).some((t) => t.toLowerCase().includes(f)) || (r.author || "").toLowerCase().includes(f))
-        && (!s.tag || (r.tags || []).includes(s.tag)) && (!s.onlyFamily || r.family));
+        && (!s.cat || r.category === s.cat) && (!s.onlyFamily || r.family));
       if (!s.recipes.length) {
         return `<div class="empty"><ha-icon icon="mdi:book-open-page-variant-outline"></ha-icon>
           No recipes yet.<br>Add a family recipe, or find one online.
           <div class="actions" style="justify-content:center"><button class="btn" data-tab="edit"><ha-icon icon="mdi:plus"></ha-icon>Add a family recipe</button>
           <button class="btn ghost" data-tab="online"><ha-icon icon="mdi:magnify"></ha-icon>Find recipes</button></div></div>`;
       }
+      const count = (c) => s.recipes.filter((r) => r.category === c).length;
+      const groups = CATS.map(([c]) => [c, list.filter((r) => r.category === c)]).filter(([, rs]) => rs.length);
       return `
         <input data-keep="filter" data-input="filter" placeholder="Search my recipes, tags or who it's from" value="${esc(s.filter)}">
         <div class="chips">
+          <button class="chip ${!s.cat ? "on" : ""}" data-cat="">All ${s.recipes.length}</button>
+          ${CATS.filter(([c]) => count(c)).map(([c, i]) => `<button class="chip ${s.cat === c ? "on" : ""}" data-cat="${c}">${i} ${c} ${count(c)}</button>`).join("")}
           <button class="chip ${s.onlyFamily ? "on" : ""}" data-family>❤️ Family</button>
-          ${tags.map((t) => `<button class="chip ${s.tag === t ? "on" : ""}" data-tag="${esc(t)}">${esc(t)}</button>`).join("")}
         </div>
-        ${list.length ? `<div class="grid">${list.map((r) => this.tile(r, false)).join("")}</div>` : `<div class="empty">Nothing matches.</div>`}`;
+        ${groups.length ? groups.map(([c, rs]) => `<h3 class="cat">${catIcon(c)} ${c} <span class="sub">${rs.length}</span></h3>
+          <div class="grid">${rs.map((r) => this.tile(r, false)).join("")}</div>`).join("") : `<div class="empty">Nothing matches.</div>`}`;
     }
 
     renderOnline() {
@@ -377,6 +385,7 @@
           ${r.family && r.source ? ` · <a href="${esc(safeUrl(r.source))}" target="_blank" rel="noreferrer">original</a>` : ""}</div>
         ${r.description ? `<p>${esc(r.description)}</p>` : ""}
         <div class="facts">
+          ${r.category ? `<span>${catIcon(r.category)} ${esc(r.category)}</span>` : ""}
           ${r.prep_minutes ? `<span><ha-icon icon="mdi:knife"></ha-icon>Prep ${mins(r.prep_minutes)}</span>` : ""}
           ${r.cook_minutes ? `<span><ha-icon icon="mdi:stove"></ha-icon>Cook ${mins(r.cook_minutes)}</span>` : ""}
           ${total && r.prep_minutes && r.cook_minutes ? `<span><ha-icon icon="mdi:clock-outline"></ha-icon>${mins(total)}</span>` : ""}
@@ -423,6 +432,8 @@
           <div><label>Who it's from</label><input name="author" value="${esc(d.author)}" placeholder="Nana"></div>
           <div><label>Serves</label><input name="servings" type="number" min="1" value="${esc(d.servings ?? "")}"></div>
         </div>
+        <label>Category</label>
+        <select name="category">${CATS.map(([c, i]) => `<option value="${c}" ${(d.category || "Dinner") === c ? "selected" : ""}>${i} ${c}</option>`).join("")}</select>
         <div class="row">
           <div><label>Prep (minutes)</label><input name="prep" type="number" min="0" value="${esc(d.prep_minutes ?? "")}"></div>
           <div><label>Cook (minutes)</label><input name="cook" type="number" min="0" value="${esc(d.cook_minutes ?? "")}"></div>
@@ -461,7 +472,7 @@
       on("[data-import]", () => this.importUrl());
       on("[data-open]", (el) => this.openSaved(el.dataset.open));
       on("[data-online]", (el) => this.openOnline(this.s.results.find((r) => r.online_id === el.dataset.online)));
-      on("[data-tag]", (el) => this.set({ tag: this.s.tag === el.dataset.tag ? "" : el.dataset.tag }));
+      on("[data-cat]", (el) => this.set({ cat: this.s.cat === el.dataset.cat ? "" : el.dataset.cat }));
       on("[data-family]", () => this.set({ onlyFamily: !this.s.onlyFamily }));
       on("[data-back]", () => this.set({ view: this.s.online ? "online" : "list", recipe: null }));
       on("[data-cancel-edit]", () => this.openSaved(this.s.draft.id));

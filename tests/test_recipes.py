@@ -39,6 +39,7 @@ def test_parse_page():
         r["steps"][2].startswith("Add tomatoes")
     assert r["tags"] == ["Italian", "pasta", "bake"]
     assert r["source_name"] == "RecipeTin Eats"
+    assert r["category"] == "Dinner"
 
 
 def test_parse_page_without_recipe():
@@ -80,6 +81,9 @@ def test_helpers():
     assert n["steps"] == ["Whip", "Bake"]
     assert n["tags"] == ["Dessert", "Xmas"]
     assert n["servings"] == 8
+    assert n["category"] == "Dessert"
+    assert normalise({"name": "Mum's pikelets", "category": "breakfast"})["category"] == "Breakfast"
+    assert normalise({"name": "Banana bread", "category": "nonsense"})["category"] == "Baking"
 
 
 def test_mealdb():
@@ -93,6 +97,7 @@ def test_mealdb():
     assert r["steps"] == ["Preheat oven.", "Cook chicken."]
     assert r["tags"] == ["Chicken", "Japanese", "Meat", "Casserole"]
     assert r["source_name"] == "TheMealDB"
+    assert r["category"] == "Dinner"
 
 
 async def test_recipes_end_to_end(hass, hass_ws_client):
@@ -126,6 +131,7 @@ async def test_recipes_end_to_end(hass, hass_ws_client):
         await ws.send_json_auto_id({"type": "grocery_saver/recipes/list"})
         msg = await ws.receive_json()
         assert [r["name"] for r in msg["result"]["recipes"]] == ["Nana's crumble"]
+        assert msg["result"]["recipes"][0]["category"] == "Dessert"
 
         await ws.send_json_auto_id({"type": "grocery_saver/recipes/get", "recipe_id": rid})
         recipe = (await ws.receive_json())["result"]

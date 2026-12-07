@@ -45,6 +45,35 @@ HEADERS = {
     "Accept-Language": "en-AU,en;q=0.9",
 }
 
+CATEGORIES = ["Breakfast", "Lunch", "Dinner", "Dessert", "Baking", "Snacks", "Sides", "Drinks"]
+# Checked in this order; the first category with a matching word wins.
+CATEGORY_WORDS = [
+    ("Drinks", r"drinks?|smoothie|cocktail|mocktail|juice|lemonade|milkshake|shake|punch|iced tea|coffee|cordial"),
+    ("Breakfast", r"breakfast|brunch|pancakes?|waffles?|porridge|oats|overnight oats|granola|muesli|omelett?e|"
+                  r"french toast|scrambled|eggs benedict|crumpets?|bircher"),
+    ("Baking", r"baking|bake[ds]? goods|cakes?|cupcakes?|muffins?|bread|loaf|cookies?|biscuits?|scones?|brownies?|"
+               r"slices?|banana bread|focaccia|rolls|buns?|pastry|pastries|tarts?|friands?|lamingtons?|anzac"),
+    ("Dessert", r"desserts?|puddings?|puds?|crumble|pavlova|trifle|mousse|cheesecake|ice cream|gelato|sorbet|custard|"
+                r"brulee|tiramisu|sweets?|panna cotta|sticky date|parfait|fudge"),
+    ("Snacks", r"snacks?|starters?|appeti[sz]ers?|dips?|finger food|canap[eé]s?|nachos|chips|popcorn|bliss balls?|"
+               r"sausage rolls?|party food"),
+    ("Sides", r"sides?|side dish|salads?|slaw|coleslaw|roast potatoes|mash|mashed|vegetables|veggies|gravy|sauces?"),
+    ("Lunch", r"lunch|sandwich(?:es)?|wraps?|toasties?|soups?|burgers?|quiche|frittata|lunchbox"),
+    ("Dinner", r"dinner|mains?|main course|curry|pasta|lasagne|lasagna|stew|casserole|roast|stir.?fry|risotto|pie|"
+               r"chicken|beef|lamb|pork|fish|seafood|steak|mince|sausages?|bolognese|tacos?|pizza"),
+]
+
+
+def guess_category(name: str, tags: list[str] | None = None) -> str:
+    """Best-guess category from the recipe's tags, then its name. Dinner if nothing fits."""
+    for text in (" | ".join(tags or []), name or ""):
+        text = text.lower()
+        for cat, words in CATEGORY_WORDS:
+            if re.search(rf"\b(?:{words})\b", text):
+                return cat
+    return "Dinner"
+
+
 TEXT_FIELDS = ("name", "description", "author", "notes", "image", "source", "source_name")
 NUM_FIELDS = ("servings", "prep_minutes", "cook_minutes")
 
@@ -185,6 +214,8 @@ def normalise(recipe: dict[str, Any]) -> dict[str, Any]:
         if t and t.lower() not in [s.lower() for s in seen]:
             seen.append(t[:30])
     out["tags"] = seen[:12]
+    cat = str(recipe.get("category") or "").strip().title()
+    out["category"] = cat if cat in CATEGORIES else guess_category(out["name"], out["tags"])
     out["family"] = bool(recipe.get("family"))
     out["favourite"] = bool(recipe.get("favourite"))
     return out
@@ -466,6 +497,11 @@ class RecipeBook:
     async def async_load(self) -> None:
         data = await self._store.async_load() or {}
         self.recipes = {r["id"]: r for r in data.get("recipes", []) if r.get("id")}
+        missing = [r for r in self.recipes.values() if r.get("category") not in CATEGORIES]
+        for r in missing:  # saved before categories existed
+            r["category"] = guess_category(r.get("name", ""), r.get("tags"))
+        if missing:
+            self._save()
 
     def _save(self) -> None:
         self._store.async_delay_save(lambda: {"recipes": list(self.recipes.values())}, 5)
@@ -481,7 +517,7 @@ class RecipeBook:
         out = []
         for r in self.recipes.values():
             out.append({k: r.get(k) for k in (
-                "id", "name", "image", "family", "favourite", "author", "tags", "servings",
+                "id", "name", "image", "family", "favourite", "author", "tags", "servings", "category",
                 "prep_minutes", "cook_minutes", "source_name", "updated")}
                 | {"ingredient_count": len(r.get("ingredients", []))})
         out.sort(key=lambda r: (not r["favourite"], r["name"].lower()))

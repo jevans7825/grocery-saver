@@ -37,6 +37,7 @@ RECIPE_SCHEMA = vol.Schema({
     vol.Optional("ingredients"): vol.Any(str, [str]),
     vol.Optional("steps"): vol.Any(str, [str]),
     vol.Optional("tags"): vol.Any(str, [str]),
+    vol.Optional("category"): vol.Any(None, str),
     vol.Optional("family"): bool,
     vol.Optional("favourite"): bool,
     vol.Optional("online_id"): vol.Any(None, str),
