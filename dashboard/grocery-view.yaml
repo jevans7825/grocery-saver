@@ -113,7 +113,13 @@ sections:
   - type: custom:mushroom-template-card
     entity: sensor.grocery_saver_search_results
     primary: '{% set r = ((state_attr(''sensor.grocery_saver_search_results'',''results'') or []) + [{}] * 12)[0] %}{{ r.get(''name'') }}'
-    secondary: '{% set r = ((state_attr(''sensor.grocery_saver_search_results'',''results'') or []) + [{}] * 12)[0] %}{{ r.get(''store'') }} · ${{ ''%.2f'' | format(r.get(''price'') | float(0)) }}{% if r.get(''was'') %} (was ${{ ''%.2f'' | format(r.get(''was'') | float(0)) }}){% endif %}{% if r.get(''unit'') %} · {{ r.get(''unit'') }}{% endif %}'
+    secondary: '{% set r = ((state_attr(''sensor.grocery_saver_search_results'',''results'') or []) + [{}] * 12)[0] %}{{ r.get(''store'') }} · ${{ ''%.2f'' | format(r.get(''price'') | float(0)) }}{% if r.get(''was'') %} (was ${{ ''%.2f'' | format(r.get(''was'') | float(0)) }}){% endif %}{% if r.get(''unit'') %} · {{ r.get(''unit'') }}{% endif %}{% set vd = r.get(''verdict'') %}{% if vd == ''great'' %}
+
+      🔥 {{ r.get(''reason'') }}{% elif vd == ''good'' %}
+
+      ✅ {{ r.get(''reason'') }}{% elif vd == ''not_a_deal'' %}
+
+      ⚠️ {{ r.get(''reason'') }}{% endif %}'
     icon: mdi:cart-plus
     icon_color: '{% set r = ((state_attr(''sensor.grocery_saver_search_results'',''results'') or []) + [{}] * 12)[0] %}{{ {''Woolworths'':''green'',''Coles'':''red'',''Aldi'':''blue''}.get(r.get(''store''),''grey'') }}'
     badge_icon: '{% set r = ((state_attr(''sensor.grocery_saver_search_results'',''results'') or []) + [{}] * 12)[0] %}{{ ''mdi:sale'' if r.get(''special'') }}'
@@ -137,7 +143,13 @@ sections:
   - type: custom:mushroom-template-card
     entity: sensor.grocery_saver_search_results
     primary: '{% set r = ((state_attr(''sensor.grocery_saver_search_results'',''results'') or []) + [{}] * 12)[1] %}{{ r.get(''name'') }}'
-    secondary: '{% set r = ((state_attr(''sensor.grocery_saver_search_results'',''results'') or []) + [{}] * 12)[1] %}{{ r.get(''store'') }} · ${{ ''%.2f'' | format(r.get(''price'') | float(0)) }}{% if r.get(''was'') %} (was ${{ ''%.2f'' | format(r.get(''was'') | float(0)) }}){% endif %}{% if r.get(''unit'') %} · {{ r.get(''unit'') }}{% endif %}'
+    secondary: '{% set r = ((state_attr(''sensor.grocery_saver_search_results'',''results'') or []) + [{}] * 12)[1] %}{{ r.get(''store'') }} · ${{ ''%.2f'' | format(r.get(''price'') | float(0)) }}{% if r.get(''was'') %} (was ${{ ''%.2f'' | format(r.get(''was'') | float(0)) }}){% endif %}{% if r.get(''unit'') %} · {{ r.get(''unit'') }}{% endif %}{% set vd = r.get(''verdict'') %}{% if vd == ''great'' %}
+
+      🔥 {{ r.get(''reason'') }}{% elif vd == ''good'' %}
+
+      ✅ {{ r.get(''reason'') }}{% elif vd == ''not_a_deal'' %}
+
+      ⚠️ {{ r.get(''reason'') }}{% endif %}'
     icon: mdi:cart-plus
     icon_color: '{% set r = ((state_attr(''sensor.grocery_saver_search_results'',''results'') or []) + [{}] * 12)[1] %}{{ {''Woolworths'':''green'',''Coles'':''red'',''Aldi'':''blue''}.get(r.get(''store''),''grey'') }}'
     badge_icon: '{% set r = ((state_attr(''sensor.grocery_saver_search_results'',''results'') or []) + [{}] * 12)[1] %}{{ ''mdi:sale'' if r.get(''special'') }}'
@@ -161,7 +173,13 @@ sections:
   - type: custom:mushroom-template-card
     entity: sensor.grocery_saver_search_results
     primary: '{% set r = ((state_attr(''sensor.grocery_saver_search_results'',''results'') or []) + [{}] * 12)[2] %}{{ r.get(''name'') }}'
-    secondary: '{% set r = ((state_attr(''sensor.grocery_saver_search_results'',''results'') or []) + [{}] * 12)[2] %}{{ r.get(''store'') }} · ${{ ''%.2f'' | format(r.get(''price'') | float(0)) }}{% if r.get(''was'') %} (was ${{ ''%.2f'' | format(r.get(''was'') | float(0)) }}){% endif %}{% if r.get(''unit'') %} · {{ r.get(''unit'') }}{% endif %}'
+    secondary: '{% set r = ((state_attr(''sensor.grocery_saver_search_results'',''results'') or []) + [{}] * 12)[2] %}{{ r.get(''store'') }} · ${{ ''%.2f'' | format(r.get(''price'') | float(0)) }}{% if r.get(''was'') %} (was ${{ ''%.2f'' | format(r.get(''was'') | float(0)) }}){% endif %}{% if r.get(''unit'') %} · {{ r.get(''unit'') }}{% endif %}{% set vd = r.get(''verdict'') %}{% if vd == ''great'' %}
+
+      🔥 {{ r.get(''reason'') }}{% elif vd == ''good'' %}
+
+      ✅ {{ r.get(''reason'') }}{% elif vd == ''not_a_deal'' %}
+
+      ⚠️ {{ r.get(''reason'') }}{% endif %}'
     icon: mdi:cart-plus
     icon_color: '{% set r = ((state_attr(''sensor.grocery_saver_search_results'',''results'') or []) + [{}] * 12)[2] %}{{ {''Woolworths'':''green'',''Coles'':''red'',''Aldi'':''blue''}.get(r.get(''store''),''grey'') }}'
     badge_icon: '{% set r = ((state_attr(''sensor.grocery_saver_search_results'',''results'') or []) + [{}] * 12)[2] %}{{ ''mdi:sale'' if r.get(''special'') }}'
@@ -185,7 +203,13 @@ sections:
   - type: custom:mushroom-template-card
     entity: sensor.grocery_saver_search_results
     primary: '{% set r = ((state_attr(''sensor.grocery_saver_search_results'',''results'') or []) + [{}] * 12)[3] %}{{ r.get(''name'') }}'
-    secondary: '{% set r = ((state_attr(''sensor.grocery_saver_search_results'',''results'') or []) + [{}] * 12)[3] %}{{ r.get(''store'') }} · ${{ ''%.2f'' | format(r.get(''price'') | float(0)) }}{% if r.get(''was'') %} (was ${{ ''%.2f'' | format(r.get(''was'') | float(0)) }}){% endif %}{% if r.get(''unit'') %} · {{ r.get(''unit'') }}{% endif %}'
+    secondary: '{% set r = ((state_attr(''sensor.grocery_saver_search_results'',''results'') or []) + [{}] * 12)[3] %}{{ r.get(''store'') }} · ${{ ''%.2f'' | format(r.get(''price'') | float(0)) }}{% if r.get(''was'') %} (was ${{ ''%.2f'' | format(r.get(''was'') | float(0)) }}){% endif %}{% if r.get(''unit'') %} · {{ r.get(''unit'') }}{% endif %}{% set vd = r.get(''verdict'') %}{% if vd == ''great'' %}
+
+      🔥 {{ r.get(''reason'') }}{% elif vd == ''good'' %}
+
+      ✅ {{ r.get(''reason'') }}{% elif vd == ''not_a_deal'' %}
+
+      ⚠️ {{ r.get(''reason'') }}{% endif %}'
     icon: mdi:cart-plus
     icon_color: '{% set r = ((state_attr(''sensor.grocery_saver_search_results'',''results'') or []) + [{}] * 12)[3] %}{{ {''Woolworths'':''green'',''Coles'':''red'',''Aldi'':''blue''}.get(r.get(''store''),''grey'') }}'
     badge_icon: '{% set r = ((state_attr(''sensor.grocery_saver_search_results'',''results'') or []) + [{}] * 12)[3] %}{{ ''mdi:sale'' if r.get(''special'') }}'
@@ -209,7 +233,13 @@ sections:
   - type: custom:mushroom-template-card
     entity: sensor.grocery_saver_search_results
     primary: '{% set r = ((state_attr(''sensor.grocery_saver_search_results'',''results'') or []) + [{}] * 12)[4] %}{{ r.get(''name'') }}'
-    secondary: '{% set r = ((state_attr(''sensor.grocery_saver_search_results'',''results'') or []) + [{}] * 12)[4] %}{{ r.get(''store'') }} · ${{ ''%.2f'' | format(r.get(''price'') | float(0)) }}{% if r.get(''was'') %} (was ${{ ''%.2f'' | format(r.get(''was'') | float(0)) }}){% endif %}{% if r.get(''unit'') %} · {{ r.get(''unit'') }}{% endif %}'
+    secondary: '{% set r = ((state_attr(''sensor.grocery_saver_search_results'',''results'') or []) + [{}] * 12)[4] %}{{ r.get(''store'') }} · ${{ ''%.2f'' | format(r.get(''price'') | float(0)) }}{% if r.get(''was'') %} (was ${{ ''%.2f'' | format(r.get(''was'') | float(0)) }}){% endif %}{% if r.get(''unit'') %} · {{ r.get(''unit'') }}{% endif %}{% set vd = r.get(''verdict'') %}{% if vd == ''great'' %}
+
+      🔥 {{ r.get(''reason'') }}{% elif vd == ''good'' %}
+
+      ✅ {{ r.get(''reason'') }}{% elif vd == ''not_a_deal'' %}
+
+      ⚠️ {{ r.get(''reason'') }}{% endif %}'
     icon: mdi:cart-plus
     icon_color: '{% set r = ((state_attr(''sensor.grocery_saver_search_results'',''results'') or []) + [{}] * 12)[4] %}{{ {''Woolworths'':''green'',''Coles'':''red'',''Aldi'':''blue''}.get(r.get(''store''),''grey'') }}'
     badge_icon: '{% set r = ((state_attr(''sensor.grocery_saver_search_results'',''results'') or []) + [{}] * 12)[4] %}{{ ''mdi:sale'' if r.get(''special'') }}'
@@ -233,7 +263,13 @@ sections:
   - type: custom:mushroom-template-card
     entity: sensor.grocery_saver_search_results
     primary: '{% set r = ((state_attr(''sensor.grocery_saver_search_results'',''results'') or []) + [{}] * 12)[5] %}{{ r.get(''name'') }}'
-    secondary: '{% set r = ((state_attr(''sensor.grocery_saver_search_results'',''results'') or []) + [{}] * 12)[5] %}{{ r.get(''store'') }} · ${{ ''%.2f'' | format(r.get(''price'') | float(0)) }}{% if r.get(''was'') %} (was ${{ ''%.2f'' | format(r.get(''was'') | float(0)) }}){% endif %}{% if r.get(''unit'') %} · {{ r.get(''unit'') }}{% endif %}'
+    secondary: '{% set r = ((state_attr(''sensor.grocery_saver_search_results'',''results'') or []) + [{}] * 12)[5] %}{{ r.get(''store'') }} · ${{ ''%.2f'' | format(r.get(''price'') | float(0)) }}{% if r.get(''was'') %} (was ${{ ''%.2f'' | format(r.get(''was'') | float(0)) }}){% endif %}{% if r.get(''unit'') %} · {{ r.get(''unit'') }}{% endif %}{% set vd = r.get(''verdict'') %}{% if vd == ''great'' %}
+
+      🔥 {{ r.get(''reason'') }}{% elif vd == ''good'' %}
+
+      ✅ {{ r.get(''reason'') }}{% elif vd == ''not_a_deal'' %}
+
+      ⚠️ {{ r.get(''reason'') }}{% endif %}'
     icon: mdi:cart-plus
     icon_color: '{% set r = ((state_attr(''sensor.grocery_saver_search_results'',''results'') or []) + [{}] * 12)[5] %}{{ {''Woolworths'':''green'',''Coles'':''red'',''Aldi'':''blue''}.get(r.get(''store''),''grey'') }}'
     badge_icon: '{% set r = ((state_attr(''sensor.grocery_saver_search_results'',''results'') or []) + [{}] * 12)[5] %}{{ ''mdi:sale'' if r.get(''special'') }}'
@@ -257,7 +293,13 @@ sections:
   - type: custom:mushroom-template-card
     entity: sensor.grocery_saver_search_results
     primary: '{% set r = ((state_attr(''sensor.grocery_saver_search_results'',''results'') or []) + [{}] * 12)[6] %}{{ r.get(''name'') }}'
-    secondary: '{% set r = ((state_attr(''sensor.grocery_saver_search_results'',''results'') or []) + [{}] * 12)[6] %}{{ r.get(''store'') }} · ${{ ''%.2f'' | format(r.get(''price'') | float(0)) }}{% if r.get(''was'') %} (was ${{ ''%.2f'' | format(r.get(''was'') | float(0)) }}){% endif %}{% if r.get(''unit'') %} · {{ r.get(''unit'') }}{% endif %}'
+    secondary: '{% set r = ((state_attr(''sensor.grocery_saver_search_results'',''results'') or []) + [{}] * 12)[6] %}{{ r.get(''store'') }} · ${{ ''%.2f'' | format(r.get(''price'') | float(0)) }}{% if r.get(''was'') %} (was ${{ ''%.2f'' | format(r.get(''was'') | float(0)) }}){% endif %}{% if r.get(''unit'') %} · {{ r.get(''unit'') }}{% endif %}{% set vd = r.get(''verdict'') %}{% if vd == ''great'' %}
+
+      🔥 {{ r.get(''reason'') }}{% elif vd == ''good'' %}
+
+      ✅ {{ r.get(''reason'') }}{% elif vd == ''not_a_deal'' %}
+
+      ⚠️ {{ r.get(''reason'') }}{% endif %}'
     icon: mdi:cart-plus
     icon_color: '{% set r = ((state_attr(''sensor.grocery_saver_search_results'',''results'') or []) + [{}] * 12)[6] %}{{ {''Woolworths'':''green'',''Coles'':''red'',''Aldi'':''blue''}.get(r.get(''store''),''grey'') }}'
     badge_icon: '{% set r = ((state_attr(''sensor.grocery_saver_search_results'',''results'') or []) + [{}] * 12)[6] %}{{ ''mdi:sale'' if r.get(''special'') }}'
@@ -281,7 +323,13 @@ sections:
   - type: custom:mushroom-template-card
     entity: sensor.grocery_saver_search_results
     primary: '{% set r = ((state_attr(''sensor.grocery_saver_search_results'',''results'') or []) + [{}] * 12)[7] %}{{ r.get(''name'') }}'
-    secondary: '{% set r = ((state_attr(''sensor.grocery_saver_search_results'',''results'') or []) + [{}] * 12)[7] %}{{ r.get(''store'') }} · ${{ ''%.2f'' | format(r.get(''price'') | float(0)) }}{% if r.get(''was'') %} (was ${{ ''%.2f'' | format(r.get(''was'') | float(0)) }}){% endif %}{% if r.get(''unit'') %} · {{ r.get(''unit'') }}{% endif %}'
+    secondary: '{% set r = ((state_attr(''sensor.grocery_saver_search_results'',''results'') or []) + [{}] * 12)[7] %}{{ r.get(''store'') }} · ${{ ''%.2f'' | format(r.get(''price'') | float(0)) }}{% if r.get(''was'') %} (was ${{ ''%.2f'' | format(r.get(''was'') | float(0)) }}){% endif %}{% if r.get(''unit'') %} · {{ r.get(''unit'') }}{% endif %}{% set vd = r.get(''verdict'') %}{% if vd == ''great'' %}
+
+      🔥 {{ r.get(''reason'') }}{% elif vd == ''good'' %}
+
+      ✅ {{ r.get(''reason'') }}{% elif vd == ''not_a_deal'' %}
+
+      ⚠️ {{ r.get(''reason'') }}{% endif %}'
     icon: mdi:cart-plus
     icon_color: '{% set r = ((state_attr(''sensor.grocery_saver_search_results'',''results'') or []) + [{}] * 12)[7] %}{{ {''Woolworths'':''green'',''Coles'':''red'',''Aldi'':''blue''}.get(r.get(''store''),''grey'') }}'
     badge_icon: '{% set r = ((state_attr(''sensor.grocery_saver_search_results'',''results'') or []) + [{}] * 12)[7] %}{{ ''mdi:sale'' if r.get(''special'') }}'
@@ -305,7 +353,13 @@ sections:
   - type: custom:mushroom-template-card
     entity: sensor.grocery_saver_search_results
     primary: '{% set r = ((state_attr(''sensor.grocery_saver_search_results'',''results'') or []) + [{}] * 12)[8] %}{{ r.get(''name'') }}'
-    secondary: '{% set r = ((state_attr(''sensor.grocery_saver_search_results'',''results'') or []) + [{}] * 12)[8] %}{{ r.get(''store'') }} · ${{ ''%.2f'' | format(r.get(''price'') | float(0)) }}{% if r.get(''was'') %} (was ${{ ''%.2f'' | format(r.get(''was'') | float(0)) }}){% endif %}{% if r.get(''unit'') %} · {{ r.get(''unit'') }}{% endif %}'
+    secondary: '{% set r = ((state_attr(''sensor.grocery_saver_search_results'',''results'') or []) + [{}] * 12)[8] %}{{ r.get(''store'') }} · ${{ ''%.2f'' | format(r.get(''price'') | float(0)) }}{% if r.get(''was'') %} (was ${{ ''%.2f'' | format(r.get(''was'') | float(0)) }}){% endif %}{% if r.get(''unit'') %} · {{ r.get(''unit'') }}{% endif %}{% set vd = r.get(''verdict'') %}{% if vd == ''great'' %}
+
+      🔥 {{ r.get(''reason'') }}{% elif vd == ''good'' %}
+
+      ✅ {{ r.get(''reason'') }}{% elif vd == ''not_a_deal'' %}
+
+      ⚠️ {{ r.get(''reason'') }}{% endif %}'
     icon: mdi:cart-plus
     icon_color: '{% set r = ((state_attr(''sensor.grocery_saver_search_results'',''results'') or []) + [{}] * 12)[8] %}{{ {''Woolworths'':''green'',''Coles'':''red'',''Aldi'':''blue''}.get(r.get(''store''),''grey'') }}'
     badge_icon: '{% set r = ((state_attr(''sensor.grocery_saver_search_results'',''results'') or []) + [{}] * 12)[8] %}{{ ''mdi:sale'' if r.get(''special'') }}'
@@ -329,7 +383,13 @@ sections:
   - type: custom:mushroom-template-card
     entity: sensor.grocery_saver_search_results
     primary: '{% set r = ((state_attr(''sensor.grocery_saver_search_results'',''results'') or []) + [{}] * 12)[9] %}{{ r.get(''name'') }}'
-    secondary: '{% set r = ((state_attr(''sensor.grocery_saver_search_results'',''results'') or []) + [{}] * 12)[9] %}{{ r.get(''store'') }} · ${{ ''%.2f'' | format(r.get(''price'') | float(0)) }}{% if r.get(''was'') %} (was ${{ ''%.2f'' | format(r.get(''was'') | float(0)) }}){% endif %}{% if r.get(''unit'') %} · {{ r.get(''unit'') }}{% endif %}'
+    secondary: '{% set r = ((state_attr(''sensor.grocery_saver_search_results'',''results'') or []) + [{}] * 12)[9] %}{{ r.get(''store'') }} · ${{ ''%.2f'' | format(r.get(''price'') | float(0)) }}{% if r.get(''was'') %} (was ${{ ''%.2f'' | format(r.get(''was'') | float(0)) }}){% endif %}{% if r.get(''unit'') %} · {{ r.get(''unit'') }}{% endif %}{% set vd = r.get(''verdict'') %}{% if vd == ''great'' %}
+
+      🔥 {{ r.get(''reason'') }}{% elif vd == ''good'' %}
+
+      ✅ {{ r.get(''reason'') }}{% elif vd == ''not_a_deal'' %}
+
+      ⚠️ {{ r.get(''reason'') }}{% endif %}'
     icon: mdi:cart-plus
     icon_color: '{% set r = ((state_attr(''sensor.grocery_saver_search_results'',''results'') or []) + [{}] * 12)[9] %}{{ {''Woolworths'':''green'',''Coles'':''red'',''Aldi'':''blue''}.get(r.get(''store''),''grey'') }}'
     badge_icon: '{% set r = ((state_attr(''sensor.grocery_saver_search_results'',''results'') or []) + [{}] * 12)[9] %}{{ ''mdi:sale'' if r.get(''special'') }}'
@@ -353,7 +413,13 @@ sections:
   - type: custom:mushroom-template-card
     entity: sensor.grocery_saver_search_results
     primary: '{% set r = ((state_attr(''sensor.grocery_saver_search_results'',''results'') or []) + [{}] * 12)[10] %}{{ r.get(''name'') }}'
-    secondary: '{% set r = ((state_attr(''sensor.grocery_saver_search_results'',''results'') or []) + [{}] * 12)[10] %}{{ r.get(''store'') }} · ${{ ''%.2f'' | format(r.get(''price'') | float(0)) }}{% if r.get(''was'') %} (was ${{ ''%.2f'' | format(r.get(''was'') | float(0)) }}){% endif %}{% if r.get(''unit'') %} · {{ r.get(''unit'') }}{% endif %}'
+    secondary: '{% set r = ((state_attr(''sensor.grocery_saver_search_results'',''results'') or []) + [{}] * 12)[10] %}{{ r.get(''store'') }} · ${{ ''%.2f'' | format(r.get(''price'') | float(0)) }}{% if r.get(''was'') %} (was ${{ ''%.2f'' | format(r.get(''was'') | float(0)) }}){% endif %}{% if r.get(''unit'') %} · {{ r.get(''unit'') }}{% endif %}{% set vd = r.get(''verdict'') %}{% if vd == ''great'' %}
+
+      🔥 {{ r.get(''reason'') }}{% elif vd == ''good'' %}
+
+      ✅ {{ r.get(''reason'') }}{% elif vd == ''not_a_deal'' %}
+
+      ⚠️ {{ r.get(''reason'') }}{% endif %}'
     icon: mdi:cart-plus
     icon_color: '{% set r = ((state_attr(''sensor.grocery_saver_search_results'',''results'') or []) + [{}] * 12)[10] %}{{ {''Woolworths'':''green'',''Coles'':''red'',''Aldi'':''blue''}.get(r.get(''store''),''grey'') }}'
     badge_icon: '{% set r = ((state_attr(''sensor.grocery_saver_search_results'',''results'') or []) + [{}] * 12)[10] %}{{ ''mdi:sale'' if r.get(''special'') }}'
@@ -377,7 +443,13 @@ sections:
   - type: custom:mushroom-template-card
     entity: sensor.grocery_saver_search_results
     primary: '{% set r = ((state_attr(''sensor.grocery_saver_search_results'',''results'') or []) + [{}] * 12)[11] %}{{ r.get(''name'') }}'
-    secondary: '{% set r = ((state_attr(''sensor.grocery_saver_search_results'',''results'') or []) + [{}] * 12)[11] %}{{ r.get(''store'') }} · ${{ ''%.2f'' | format(r.get(''price'') | float(0)) }}{% if r.get(''was'') %} (was ${{ ''%.2f'' | format(r.get(''was'') | float(0)) }}){% endif %}{% if r.get(''unit'') %} · {{ r.get(''unit'') }}{% endif %}'
+    secondary: '{% set r = ((state_attr(''sensor.grocery_saver_search_results'',''results'') or []) + [{}] * 12)[11] %}{{ r.get(''store'') }} · ${{ ''%.2f'' | format(r.get(''price'') | float(0)) }}{% if r.get(''was'') %} (was ${{ ''%.2f'' | format(r.get(''was'') | float(0)) }}){% endif %}{% if r.get(''unit'') %} · {{ r.get(''unit'') }}{% endif %}{% set vd = r.get(''verdict'') %}{% if vd == ''great'' %}
+
+      🔥 {{ r.get(''reason'') }}{% elif vd == ''good'' %}
+
+      ✅ {{ r.get(''reason'') }}{% elif vd == ''not_a_deal'' %}
+
+      ⚠️ {{ r.get(''reason'') }}{% endif %}'
     icon: mdi:cart-plus
     icon_color: '{% set r = ((state_attr(''sensor.grocery_saver_search_results'',''results'') or []) + [{}] * 12)[11] %}{{ {''Woolworths'':''green'',''Coles'':''red'',''Aldi'':''blue''}.get(r.get(''store''),''grey'') }}'
     badge_icon: '{% set r = ((state_attr(''sensor.grocery_saver_search_results'',''results'') or []) + [{}] * 12)[11] %}{{ ''mdi:sale'' if r.get(''special'') }}'
@@ -425,7 +497,7 @@ sections:
 
       {% for i in items | sort(attribute=''item'') %}
 
-      - {{ i.qty ~ '' × '' if i.qty > 1 }}[{{ i.item }}]({{ i.url }}) **${{ ''%.2f'' | format(i.line) }}**{{ '' 🏷️'' if i.special }}<br><font color="grey" size="2">{{ i.name }}</font>
+      - {{ i.qty ~ '' × '' if i.qty > 1 }}[{{ i.item }}]({{ i.url }}) **${{ ''%.2f'' | format(i.line) }}**{{ {''great'':'' 🔥'',''good'':'' ✅'',''not_a_deal'':'' ⚠️''}.get(i.verdict, '' 🏷️'' if i.special else '''') }}<br><font color="grey" size="2">{{ i.name }}</font>
 
       {% endfor %}
 
@@ -434,6 +506,52 @@ sections:
       Add items to the shopping list to see where they''re cheapest.
 
       {% endfor %}
+
+      '
+- type: grid
+  cards:
+  - type: heading
+    heading: Specials check
+    icon: mdi:tag-search
+  - type: markdown
+    content: '{% set a = ''sensor.grocery_saver_items_to_buy'' %}
+
+      {% set sp = state_attr(a,''specials'') or [] %}
+
+      {% set fk = state_attr(a,''fake_specials'') or [] %}
+
+      {% set names = {''woolworths'':''Woolworths'',''coles'':''Coles'',''aldi'':''Aldi''} %}
+
+      {% set real = sp | selectattr(''verdict'',''in'',[''great'',''good'']) | list %}
+
+      {% set new = sp | selectattr(''verdict'',''eq'',''new'') | list %}
+
+      {% if real %}**Real deals on your list**
+
+
+      {% for d in real %}- {{ ''🔥'' if d.verdict == ''great'' else ''✅'' }} **{{ d.item }}** at {{ names.get(d.store, d.store) }} ${{ ''%.2f'' | format(d.price) }}<br><font color="grey" size="2">{{ d.reason }}</font>
+
+      {% endfor %}
+
+      {% endif %}
+
+      {% if fk %}**Specials that aren''t really cheaper**
+
+
+      {% for d in fk %}- ⚠️ {{ d.item }} at {{ names.get(d.store, d.store) }} ${{ ''%.2f'' | format(d.price) }}<br><font color="grey" size="2">{{ d.reason }}</font>
+
+      {% endfor %}
+
+      {% endif %}
+
+      {% if new %}<font color="grey">🏷️ {{ new | count }} special{{ ''s'' if new|count != 1 }} still being checked: {{ new | map(attribute=''item'') | join('', '') }}.</font>
+
+      {% endif %}
+
+      {% if not real and not fk and not new %}No specials on your list right now.{% endif %}
+
+
+      <font color="grey" size="2">Grocery Saver remembers every price it sees. A special counts as real only if it''s below the price the item usually sits at over the last 90 days (🔥 = lowest in that time). "Was" prices it has never seen, or specials at the usual price, get ⚠️. It needs about 3 weeks of history per product before it judges.</font>
 
       '
 - type: grid
@@ -453,7 +571,7 @@ sections:
 
       {% for r in rows | sort(attribute=''save'', reverse=true) -%}
 
-      | {{ r.qty ~ ''× '' if r.qty > 1 }}{{ r.item }} |{% for k,n in stores %}{% set p = r.prices.get(k) %} {% if p %}{% if r.cheapest == k %}**${{ ''%.2f'' | format(p.line) }}**{% else %}${{ ''%.2f'' | format(p.line) }}{% endif %}{{ ''🏷️'' if p.special }}{% else %}–{% endif %} |{% endfor %} {{ ''$%.2f'' | format(r.save) if r.save > 0 else '''' }} |
+      | {{ r.qty ~ ''× '' if r.qty > 1 }}{{ r.item }} |{% for k,n in stores %}{% set p = r.prices.get(k) %} {% if p %}{% if r.cheapest == k %}**${{ ''%.2f'' | format(p.line) }}**{% else %}${{ ''%.2f'' | format(p.line) }}{% endif %}{{ {''great'':'' 🔥'',''good'':'' ✅'',''not_a_deal'':'' ⚠️''}.get(p.verdict, '' 🏷️'' if p.special else '''') }}{% else %}–{% endif %} |{% endfor %} {{ ''$%.2f'' | format(r.save) if r.save > 0 else '''' }} |
 
       {% endfor %}
 

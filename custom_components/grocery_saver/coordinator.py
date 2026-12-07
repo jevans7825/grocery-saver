@@ -16,8 +16,20 @@ from homeassistant.helpers.aiohttp_client import async_create_clientsession
 from homeassistant.helpers.event import async_track_state_change_event
 from homeassistant.helpers.storage import Store
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
+from homeassistant.util import dt as dt_util
 
-from .compare import ListItem, Product, build_basket, list_name_for, parse_item, pick_product, rank_search
+from .compare import (
+    ListItem,
+    Product,
+    build_basket,
+    list_name_for,
+    parse_item,
+    pick_product,
+    price_verdict,
+    prune_history,
+    rank_search,
+    record_price,
+)
 from .const import (
     CONF_CACHE_HOURS,
     CONF_STORES,
@@ -66,11 +78,14 @@ class GrocerySaverCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._unsub = None
         # pins[list item summary lower] = {store: product_id}
         self._pins: dict[str, dict[str, str]] = {}
+        # history["store:id"] = {"name", "first", "last", "points": [[date, price, was], ...]}
+        self._history: dict[str, Any] = {}
         # Product search (separate from the shopping list pricing)
         self.search_query: str = ""
         self.search_results: list[Product] = []
         self.search_state: str = "idle"  # idle | searching | done
         self.search_errors: list[str] = []
+        self.search_verdicts: dict[str, dict[str, Any]] = {}
 
     async def async_search(self, query: str) -> list[Product]:
         """Search every store for a product and keep the merged results."""
@@ -97,6 +112,12 @@ class GrocerySaverCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         if query != self.search_query:  # a newer search started meanwhile
             return self.search_results
         self.search_results = rank_search(query, per_store)
+        today = dt_util.now().date().isoformat()
+        for p in self.search_results:
+            record_price(self._history, p, today)
+        self.search_verdicts = {f"{p.store}:{p.product_id}": price_verdict(self._history, p, today)
+                                for p in self.search_results}
+        self._save()
         self.search_state = "done"
         self.async_update_listeners()
         return self.search_results
@@ -119,13 +140,14 @@ class GrocerySaverCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         return summary
 
     def _save(self) -> None:
-        self._store.async_delay_save(lambda: {**self._cache, "_pins": self._pins}, 30)
+        self._store.async_delay_save(lambda: {**self._cache, "_pins": self._pins, "_history": self._history}, 30)
 
     async def async_load(self) -> None:
         saved = await self._store.async_load() or {}
         for s in self.stores:
             self._cache[s] = saved.get(s, {})
         self._pins = saved.get("_pins", {})
+        self._history = saved.get("_history", {})
 
     @callback
     def async_start_listening(self) -> None:
@@ -201,6 +223,15 @@ class GrocerySaverCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 s: pick_product(item, products or [], s) for s, products in zip(self.stores, found)
             }
 
+        today = dt_util.now().date().isoformat()
+        verdicts: dict[str, dict[str, Any]] = {}
+        for per in matches.values():
+            for p in per.values():
+                if p is not None:
+                    record_price(self._history, p, today)
+                    verdicts[f"{p.store}:{p.product_id}"] = price_verdict(self._history, p, today)
+        prune_history(self._history, (dt_util.now().date() - timedelta(days=200)).isoformat())
+
         # Drop cache entries for things no longer on the list and long expired.
         cutoff = time.time() - max(self.cache_seconds, 86400) * 7
         for store in self.stores:
@@ -214,7 +245,7 @@ class GrocerySaverCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 "Every store failed: " + "; ".join(f"{s}: {v['error']}" for s, v in self.store_status.items())
             )
 
-        basket = build_basket(items, matches, self.stores)
+        basket = build_basket(items, matches, self.stores, verdicts)
         basket["store_status"] = {
             s: {"ok": v["ok"], "error": v["error"]} for s, v in self.store_status.items()
         }

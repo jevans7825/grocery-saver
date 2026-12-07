@@ -17,7 +17,7 @@ from .compare import STORE_NAMES, list_name_for
 from .const import DOMAIN
 from .coordinator import GrocerySaverCoordinator
 
-BIG_ATTRS = frozenset({"split_by_store", "rows", "specials", "unpriced", "results"})
+BIG_ATTRS = frozenset({"split_by_store", "rows", "specials", "fake_specials", "unpriced", "results"})
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -90,6 +90,7 @@ COMMON = [
             "items_priced": d["items_priced"],
             "rows": d["rows"],
             "specials": d["specials"],
+            "fake_specials": d["fake_specials"],
         },
     ),
 ]
@@ -178,6 +179,8 @@ class SearchResultsSensor(CoordinatorEntity[GrocerySaverCoordinator], SensorEnti
                     "was": p.was_price,
                     "special": p.on_special,
                     "url": p.url,
+                    **{k: v for k, v in c.search_verdicts.get(f"{p.store}:{p.product_id}", {}).items()
+                       if k in ("verdict", "usual", "low", "reason", "tracked_days")},
                 }
                 for i, p in enumerate(c.search_results)
             ],

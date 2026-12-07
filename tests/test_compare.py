@@ -63,6 +63,37 @@ def test_live_mismatches():
     item = c.parse_item("Dairy farmers full cream milk 2L")
     assert c.pick_product(item, [P("coles","3","Dairy Farmers Full Milk 2L",4.7)], "coles") is not None
 
+def test_verdicts():
+    h = {}
+    tt = lambda price, was=None, sp=False: P("coles", "5", "Tim Tam", price, was_price=was, on_special=sp)
+    # Day 0..59 at $6, then half price $3
+    c.record_price(h, tt(6.0), "2026-09-01")
+    assert c.price_verdict(h, tt(6.0), "2026-09-05")["verdict"] == "new"
+    v = c.price_verdict(h, tt(3.0, 6.0, True), "2026-11-01")
+    c.record_price(h, tt(3.0, 6.0, True), "2026-11-01")
+    v = c.price_verdict(h, tt(3.0, 6.0, True), "2026-11-01")
+    assert v["verdict"] == "great" and v["usual"] == 6.0, v
+    # Fake special: price bumped to 8 for a while, then "special" back to 6 (was 8) -> usual is 6
+    h2 = {}
+    c.record_price(h2, tt(6.0), "2026-08-01")
+    c.record_price(h2, tt(8.0), "2026-11-20")
+    c.record_price(h2, tt(6.0, 8.0, True), "2026-11-25")
+    v = c.price_verdict(h2, tt(6.0, 8.0, True), "2026-11-25")
+    assert v["verdict"] == "not_a_deal", v
+    # Inflated was-price never seen
+    h3 = {}
+    c.record_price(h3, tt(5.0), "2026-09-01")
+    v = c.price_verdict(h3, tt(5.0, 9.0, True), "2026-11-01")
+    assert v["verdict"] == "not_a_deal" and "usually" in v["reason"], v
+    # Basket carries verdicts
+    item = c.parse_item("tim tam")
+    b = c.build_basket([item], {"tim tam": {"coles": tt(5.0, 9.0, True)}}, ["coles"], {"coles:5": v})
+    assert b["fake_specials"][0]["store"] == "coles" and b["rows"][0]["prices"]["coles"]["verdict"] == "not_a_deal"
+    # Prune keeps the last old point
+    h4 = {"k": {"name": "x", "first": "2026-01-01", "last": "2026-12-01", "points": [["2026-01-01", 1, None], ["2026-02-01", 2, None], ["2026-11-01", 3, None]]}}
+    c.prune_history(h4, "2026-06-01")
+    assert h4["k"]["points"] == [["2026-02-01", 2, None], ["2026-11-01", 3, None]]
+
 if __name__ == "__main__":
     for k, f in list(globals().items()):
         if k.startswith("test_"): f(); print("ok", k)

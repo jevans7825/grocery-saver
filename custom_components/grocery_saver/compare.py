@@ -168,12 +168,17 @@ def pick_product(item: ListItem, results: list[Product], store: str) -> Product 
 
 
 def build_basket(
-    items: list[ListItem], matches: dict[str, dict[str, Product | None]], stores: list[str]
+    items: list[ListItem],
+    matches: dict[str, dict[str, Product | None]],
+    stores: list[str],
+    verdicts: dict[str, dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Work out per-store totals, the cheapest split and the savings.
 
     matches[item.raw][store] -> Product or None.
+    verdicts["store:id"] -> price_verdict() result.
     """
+    verdicts = verdicts or {}
     n = len(items)
     store_totals = {s: 0.0 for s in stores}
     store_priced = {s: 0 for s in stores}
@@ -183,6 +188,7 @@ def build_basket(
     rows: list[dict[str, Any]] = []
     unpriced: list[str] = []
     specials: list[dict[str, Any]] = []
+    fake_specials: list[dict[str, Any]] = []
     priced_everywhere: list[ListItem] = []
 
     for item in items:
@@ -206,6 +212,8 @@ def build_basket(
                 "was": p.was_price,
                 "special": p.on_special,
                 "url": p.url,
+                **{k: v for k, v in verdicts.get(f"{p.store}:{p.product_id}", {}).items()
+                   if k in ("verdict", "usual", "low", "reason")},
             }
             if best is None or p.price < best.price:
                 best = p
@@ -229,9 +237,19 @@ def build_basket(
                 {"item": item.query, "qty": item.qty, "name": best.name, "line": row["best_price"],
                  "special": best.on_special, "url": best.url}
             )
-            if best.on_special:
+            v = verdicts.get(f"{best.store}:{best.product_id}", {})
+            row["verdict"] = v.get("verdict")
+            split_by_store[best.store][-1]["verdict"] = v.get("verdict")
+            if best.on_special or v.get("verdict") in ("great", "good"):
                 specials.append({"item": item.query, "store": best.store, "name": best.name,
-                                 "price": best.price, "was": best.was_price})
+                                 "price": best.price, "was": best.was_price,
+                                 "verdict": v.get("verdict", "new"), "reason": v.get("reason"),
+                                 "usual": v.get("usual")})
+        # Specials that aren't real deals, at any store
+        for s_, d in prices.items():
+            if d.get("verdict") == "not_a_deal":
+                fake_specials.append({"item": item.query, "store": s_, "name": d["name"],
+                                      "price": d["price"], "was": d["was"], "reason": d.get("reason")})
         if len(prices) == len(stores):
             priced_everywhere.append(item)
         rows.append(row)
@@ -274,6 +292,7 @@ def build_basket(
         "like_for_like": {s: round(v, 2) for s, v in like_for_like.items()},
         "like_for_like_count": len(priced_everywhere),
         "specials": specials,
+        "fake_specials": fake_specials,
         "rows": rows,
     }
 
@@ -311,3 +330,100 @@ def rank_search(query: str, per_store: dict[str, list[Product]], limit: int = 12
         out.extend(good[:6])
     out.sort(key=lambda p: p.price)
     return out[:limit]
+
+
+# ---------------------------------------------------------------------------
+# Price history: is a "special" really a good price?
+# ---------------------------------------------------------------------------
+
+MIN_DAYS_FOR_VERDICT = 21
+WINDOW_DAYS = 90
+
+
+def record_price(history: dict[str, Any], product: Product, today: str) -> None:
+    """Remember a product's price. Stores only change points: [date, price, was]."""
+    key = f"{product.store}:{product.product_id}"
+    h = history.setdefault(key, {"name": product.name, "first": today, "points": []})
+    h["name"] = product.name
+    h["last"] = today
+    pts = h["points"]
+    if not pts or pts[-1][1] != product.price:
+        pts.append([today, product.price, product.was_price])
+
+
+def prune_history(history: dict[str, Any], cutoff: str) -> None:
+    """Drop products not seen since cutoff, and change points older than cutoff
+    (keeping the last old one so the price at the cutoff is still known)."""
+    for key in list(history):
+        h = history[key]
+        if h.get("last", "") < cutoff:
+            del history[key]
+            continue
+        pts = h["points"]
+        old = [p for p in pts if p[0] < cutoff]
+        if len(old) > 1:
+            h["points"] = old[-1:] + [p for p in pts if p[0] >= cutoff]
+
+
+def _days_between(a: str, b: str) -> int:
+    from datetime import date
+
+    return (date.fromisoformat(b) - date.fromisoformat(a)).days
+
+
+def price_verdict(history: dict[str, Any], product: Product, today: str) -> dict[str, Any]:
+    """Judge the current price against what we've seen over the last 90 days.
+
+    usual  = the price it sat at for the most days in the window
+    low    = lowest price in the window
+    verdict: great (lowest in 90 days and below usual), good (below usual),
+             not_a_deal (marked special but not below usual, or was-price never seen),
+             normal, new (not enough history yet)
+    """
+    key = f"{product.store}:{product.product_id}"
+    h = history.get(key)
+    if not h or not h["points"]:
+        return {"verdict": "new", "tracked_days": 0}
+    tracked = _days_between(h["first"], today)
+    # Turn change points into (price, days held) within the window
+    from datetime import date, timedelta
+
+    start = (date.fromisoformat(today) - timedelta(days=WINDOW_DAYS)).isoformat()
+    pts = h["points"]
+    durations: dict[float, int] = {}
+    seen_prices: list[float] = []
+    for i, (d, price, _was) in enumerate(pts):
+        end = pts[i + 1][0] if i + 1 < len(pts) else today
+        d0 = max(d, start)
+        if end < start:
+            continue
+        held = max(_days_between(d0, end), 0)
+        if i + 1 == len(pts):
+            held += 1  # count today
+        durations[price] = durations.get(price, 0) + held
+        seen_prices.append(price)
+    if not durations:
+        return {"verdict": "new", "tracked_days": tracked}
+    usual = max(durations.items(), key=lambda kv: (kv[1], kv[0]))[0]
+    low = min(seen_prices)
+    high = max(seen_prices)
+    out: dict[str, Any] = {"usual": usual, "low": low, "high": high, "tracked_days": tracked}
+    cur = product.price
+    if tracked < MIN_DAYS_FOR_VERDICT:
+        out["verdict"] = "new"
+        return out
+    if product.was_price and product.was_price > high + 0.005 and cur >= usual - 0.005:
+        out["verdict"] = "not_a_deal"
+        out["reason"] = f"'was' ${product.was_price:.2f} but it's usually ${usual:.2f}"
+    elif cur < usual - 0.005 and cur <= low + 0.005:
+        out["verdict"] = "great"
+        out["reason"] = f"lowest in {min(tracked, WINDOW_DAYS)} days (usually ${usual:.2f})"
+    elif cur < usual - 0.005:
+        out["verdict"] = "good"
+        out["reason"] = f"below usual ${usual:.2f} (low ${low:.2f})"
+    elif product.on_special:
+        out["verdict"] = "not_a_deal"
+        out["reason"] = f"marked special but usually ${usual:.2f}"
+    else:
+        out["verdict"] = "normal"
+    return out
