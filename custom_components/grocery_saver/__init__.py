@@ -14,7 +14,7 @@ from homeassistant.helpers.event import async_track_time_change
 from .const import DOMAIN, SERVICE_ADD_RESULT, SERVICE_REFRESH, SERVICE_SEARCH
 from .coordinator import GrocerySaverCoordinator
 
-PLATFORMS = [Platform.SENSOR, Platform.TEXT, Platform.TODO]
+PLATFORMS = [Platform.SELECT, Platform.SENSOR, Platform.TEXT, Platform.TODO]
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 
 
@@ -88,6 +88,19 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
     hass.services.async_register(DOMAIN, "watch_from_list", _watch_from_list,
                                  supports_response=SupportsResponse.OPTIONAL)
     hass.services.async_register(DOMAIN, "refresh_watch", _refresh_watch)
+
+    async def _fix_pin(call: ServiceCall) -> None:
+        try:
+            await _coordinators()[0].async_fix_pin(call.data["index"] - 1)
+        except ValueError as err:
+            raise ServiceValidationError(str(err)) from err
+
+    async def _fix_clear(call: ServiceCall) -> None:
+        await _coordinators()[0].async_fix_clear()
+
+    hass.services.async_register(DOMAIN, "use_candidate", _fix_pin,
+                                 schema=vol.Schema({vol.Required("index"): vol.All(vol.Coerce(int), vol.Range(min=1))}))
+    hass.services.async_register(DOMAIN, "auto_match", _fix_clear)
     return True
 
 

@@ -17,7 +17,7 @@ from .compare import STORE_NAMES, list_name_for
 from .const import DOMAIN, device_info
 from .coordinator import GrocerySaverCoordinator
 
-BIG_ATTRS = frozenset({"split_by_store", "rows", "specials", "fake_specials", "unpriced", "results", "deals", "fake", "pending"})
+BIG_ATTRS = frozenset({"split_by_store", "rows", "specials", "fake_specials", "unpriced", "results", "deals", "fake", "pending", "candidates"})
 
 
 @dataclass(frozen=True, kw_only=True)

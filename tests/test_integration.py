@@ -187,3 +187,34 @@ async def test_deal_alert(hass):
         await coord.async_price_watch()
         assert len(calls) == 1
     await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_fix_a_match(hass):
+    sl = MockConfigEntry(domain="shopping_list"); sl.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(sl.entry_id)
+    await hass.services.async_call("shopping_list", "complete_all", {}, blocking=True)
+    await hass.services.async_call("shopping_list", "clear_completed_items", {}, blocking=True)
+    await hass.services.async_call("todo", "add_item", {"entity_id": "todo.shopping_list", "item": "tim tam"}, blocking=True)
+    entry = MockConfigEntry(domain="grocery_saver", data={"todo_entity": "todo.shopping_list",
+        "stores": ["woolworths", "coles", "aldi"], "cache_hours": 12, "update_minutes": 60})
+    entry.add_to_hass(hass)
+    with patch("custom_components.grocery_saver.stores.StoreClient.search", fake_search):
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        await hass.async_block_till_done(wait_background_tasks=True)
+        rows = hass.states.get("sensor.grocery_saver_items_to_buy").attributes["rows"]
+        assert rows[0]["prices"]["woolworths"]["name"].startswith("Woolworths Tim Tam Style")  # cheapest auto match
+        sel = "select.grocery_saver_fix_a_match"
+        assert "tim tam" in hass.states.get(sel).attributes["options"]
+        await hass.services.async_call("select", "select_option", {"entity_id": sel, "option": "tim tam"}, blocking=True)
+        await hass.async_block_till_done()
+        cands = hass.states.get(sel).attributes["candidates"]
+        assert cands[0]["current"] and cands[0]["store"] == "Woolworths"
+        arnotts = next(c for c in cands if c["store"] == "Woolworths" and c["name"].startswith("Arnott's"))
+        await hass.services.async_call("grocery_saver", "use_candidate", {"index": arnotts["n"]}, blocking=True)
+        await hass.async_block_till_done()
+        rows = hass.states.get("sensor.grocery_saver_items_to_buy").attributes["rows"]
+        assert rows[0]["prices"]["woolworths"]["name"].startswith("Arnott's"), rows
+        await hass.services.async_call("grocery_saver", "auto_match", {}, blocking=True)
+        rows = hass.states.get("sensor.grocery_saver_items_to_buy").attributes["rows"]
+        assert rows[0]["prices"]["woolworths"]["name"].startswith("Woolworths Tim Tam Style")
+    await hass.config_entries.async_unload(entry.entry_id)

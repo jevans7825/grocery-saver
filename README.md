@@ -15,6 +15,8 @@ cheapest split across stores, and which items are on special.
 * **Watch list** (`todo.grocery_saver_watch_list`): the things you buy regularly. Priced every night at 3:17 am, so price history builds and `sensor.grocery_saver_watch_list_deals` lists genuine deals on your regulars. Services `watch_from_list`, `refresh_watch`, `add_item` (with optional `store` + `product_id` lock); `add_search_result` takes `target: watch`.
 * **Different sizes:** if a store doesn't sell the size on your list (e.g. 3L milk), its closest size (within 4×) is used and compared on price per L / kg / each, flagged as e.g. "2L, not 3L".
 * **Deal alerts:** set a notify service in the options (e.g. `mobile_app_my_phone`) to get a phone notification when a watched item becomes a genuine deal; the event `grocery_saver_new_deals` fires either way.
+* **Similar products:** when nothing has every word (stores like Aldi use short names), a looser match is tried on the store's top results (first word must match) and flagged "similar".
+* **Fix a match:** `select.grocery_saver_fix_a_match` + `grocery_saver.use_candidate` / `auto_match` let you lock the right product for any item at any store from the dashboard.
 * Prices are cached for 12 hours per item (configurable), so only new items hit the stores.
 
 ## Entities

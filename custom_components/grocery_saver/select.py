@@ -1,0 +1,60 @@
+"""Pick a shopping/watch list item to fix its product matches."""
+
+from __future__ import annotations
+
+from typing import Any
+
+from homeassistant.components.select import SelectEntity
+from homeassistant.config_entries import ConfigEntry
+from homeassistant.core import HomeAssistant
+from homeassistant.helpers.entity_platform import AddEntitiesCallback
+from homeassistant.helpers.update_coordinator import CoordinatorEntity
+
+from .compare import STORE_NAMES
+from .const import device_info
+from .coordinator import GrocerySaverCoordinator
+
+NONE = "Choose an item…"
+
+
+async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_entities: AddEntitiesCallback) -> None:
+    async_add_entities([FixItem(entry.runtime_data, entry)])
+
+
+class FixItem(CoordinatorEntity[GrocerySaverCoordinator], SelectEntity):
+    _attr_has_entity_name = True
+    _attr_name = "Fix a match"
+    _attr_icon = "mdi:swap-horizontal"
+
+    def __init__(self, coordinator: GrocerySaverCoordinator, entry: ConfigEntry) -> None:
+        super().__init__(coordinator)
+        self._attr_unique_id = f"{entry.entry_id}_fix_item"
+        self._attr_device_info = device_info(entry.entry_id)
+
+    async def async_added_to_hass(self) -> None:
+        await super().async_added_to_hass()
+        self.async_on_remove(self.coordinator.add_watch_listener(self.async_write_ha_state))
+
+    @property
+    def available(self) -> bool:
+        return True
+
+    @property
+    def options(self) -> list[str]:
+        return [NONE, *self.coordinator.fix_options()]
+
+    @property
+    def current_option(self) -> str:
+        cur = self.coordinator.fix_item
+        return cur if cur and cur in self.options else NONE
+
+    async def async_select_option(self, option: str) -> None:
+        self.hass.async_create_task(self.coordinator.async_fix_select(None if option == NONE else option))
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        c = self.coordinator
+        return {
+            "loading": c.fix_loading,
+            "candidates": [{**x, "store": STORE_NAMES.get(x["store"], x["store"])} for x in c.fix_candidates],
+        }

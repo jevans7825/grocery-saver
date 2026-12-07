@@ -31,6 +31,7 @@ class Product:
     image: str | None = None
     # Set by pick_product when the exact size wasn't available:
     size_note: str | None = None  # e.g. "2L, not 3L"
+    similar: bool = False  # loose match: not every word of the list item was found
     equiv: float | None = None  # price scaled to the size asked for
 
     @property
@@ -181,39 +182,67 @@ def _fmt_size(fam: str, value: float) -> str:
     return f"{value:g} pack"
 
 
-def _closest_size(item: ListItem, priced: list[Product]) -> Product | None:
-    """No product in the exact size: take the one with the best price per unit
-    among products with every other word, and scale its price to the size asked for."""
+def _by_unit_price(item: ListItem, candidates: list[Product], similar: bool) -> Product | None:
+    """Pick the best value among candidates, adjusting for size where the list
+    item names one. Exact size first; otherwise closest size (0.25x to 4x)
+    compared per L / kg / each."""
+    if not candidates:
+        return None
     want = parse_sizes(item.query)
     if not want:
-        return None
-    words = " ".join(t for t in query_tokens(item.query) if not _is_size(t))
-    if not words:
-        return None
-    best: tuple[float, Product, str, float] | None = None
-    for p in priced[:12]:
-        if match_score(words, p.name) < 1.0 - 1e-9:
-            continue
+        return replace(min(candidates, key=lambda p: p.price), similar=similar)
+    exact, scaled = [], []
+    for p in candidates:
         have = parse_sizes(p.name)
         for fam, amount in want.items():
             if fam in have:
-                per_unit = p.price / have[fam]
-                # Ignore wildly different sizes (a 375ml can isn't a 3L bottle)
-                ratio = have[fam] / amount
-                if not 0.25 <= ratio <= 4:
-                    continue
-                if best is None or per_unit < best[0]:
-                    best = (per_unit, p, fam, have[fam])
+                if abs(have[fam] - amount) < 1e-6:
+                    exact.append(p)
+                elif 0.25 <= have[fam] / amount <= 4:
+                    scaled.append((p.price / have[fam], p, fam, have[fam]))
                 break
-    if best is None:
+    if exact:
+        return replace(min(exact, key=lambda p: p.price), similar=similar)
+    if not scaled:
         return None
-    per_unit, p, fam, have_amount = best
-    amount = want[fam]
+    per_unit, p, fam, have_amount = min(scaled, key=lambda t: t[0])
     return replace(
         p,
-        equiv=round(per_unit * amount, 2),
-        size_note=f"{_fmt_size(fam, have_amount)}, not {_fmt_size(fam, amount)}",
+        similar=similar,
+        equiv=round(per_unit * want[fam], 2),
+        size_note=f"{_fmt_size(fam, have_amount)}, not {_fmt_size(fam, want[fam])}",
     )
+
+
+def _closest_size(item: ListItem, priced: list[Product]) -> Product | None:
+    """No product in the exact size: products with every other word, closest size."""
+    words = " ".join(t for t in query_tokens(item.query) if not _is_size(t))
+    if not words or not parse_sizes(item.query):
+        return None
+    cands = [p for p in priced[:12] if match_score(words, p.name) >= 1.0 - 1e-9]
+    return _by_unit_price(item, cands, similar=False)
+
+
+def loose_match(query: str, product_name: str) -> bool:
+    """Looser test for stores with short names ("Ferrero Nutella 900g" for
+    "Nutella Hazelnut Chocolate Spread 1kg"). The first word of the item must be
+    there, and either half the item's words are in the product or half the
+    product's words are in the item. Different product forms are still rejected."""
+    tokens = [t for t in query_tokens(query) if not _is_size(t)]
+    if len(tokens) < 2:
+        return False
+    text = _normalise(product_name)
+    words = set(text.split())
+    if not _token_in(tokens[0], words, text):
+        return False
+    qwords = set(tokens) | {t[:-1] for t in tokens if t.endswith("s")} | {t + "s" for t in tokens}
+    if any(w in (FORM_WORDS | SINGLE_WORD_FORM_WORDS) and w not in qwords for w in words):
+        return False
+    forward = sum(1 for t in tokens if _token_in(t, words, text)) / len(tokens)
+    pwords = [w for w in text.split() if not _is_size(w) and w not in STOPWORDS and len(w) > 1]
+    qtext = " ".join(tokens)
+    reverse = (sum(1 for w in pwords if _token_in(w, set(tokens), qtext)) / len(pwords)) if pwords else 0
+    return forward >= 0.5 or reverse >= 0.5
 
 
 def pick_product(item: ListItem, results: list[Product], store: str) -> Product | None:
@@ -236,7 +265,12 @@ def pick_product(item: ListItem, results: list[Product], store: str) -> Product 
         good = [p for p in top if match_score(item.query, p.name) >= threshold - 1e-9]
         if good:
             return min(good, key=lambda p: p.price)
-    return _closest_size(item, priced)
+    closest = _closest_size(item, priced)
+    if closest:
+        return closest
+    # Last resort: similar product among the store's most relevant few
+    loose = [p for p in priced[:6] if loose_match(item.query, p.name)]
+    return _by_unit_price(item, loose, similar=True)
 
 
 def build_basket(
@@ -285,6 +319,7 @@ def build_basket(
                 "special": p.on_special,
                 "url": p.url,
                 "size_note": p.size_note,
+                "similar": p.similar,
                 "equiv": round(p.equiv * item.qty, 2) if p.equiv is not None else None,
                 **{k: v for k, v in verdicts.get(f"{p.store}:{p.product_id}", {}).items()
                    if k in ("verdict", "usual", "low", "reason")},
@@ -309,7 +344,8 @@ def build_basket(
             split_total += best.price * item.qty
             split_by_store[best.store].append(
                 {"item": item.query, "qty": item.qty, "name": best.name, "line": row["best_price"],
-                 "special": best.on_special, "url": best.url, "image": best.image, "size_note": best.size_note}
+                 "special": best.on_special, "url": best.url, "image": best.image, "size_note": best.size_note,
+                 "similar": best.similar}
             )
             v = verdicts.get(f"{best.store}:{best.product_id}", {})
             row["verdict"] = v.get("verdict")

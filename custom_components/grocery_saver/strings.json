@@ -106,6 +106,20 @@
     "refresh_watch": {
       "name": "Check watch list now",
       "description": "Price every watch list item now instead of waiting for the night run."
+    },
+    "use_candidate": {
+      "name": "Use this product",
+      "description": "Lock the item chosen in 'Fix a match' to candidate number N at its store.",
+      "fields": {
+        "index": {
+          "name": "Candidate number",
+          "description": "1 for the first candidate."
+        }
+      }
+    },
+    "auto_match": {
+      "name": "Back to automatic",
+      "description": "Remove the locked products for the item chosen in 'Fix a match'."
     }
   }
 }

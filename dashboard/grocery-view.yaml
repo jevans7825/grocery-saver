@@ -1885,7 +1885,7 @@ sections:
 
       {% for i in items | sort(attribute=''item'') -%}
 
-      <tr><td>{% if i.image %}<img src="{{ i.image }}">{% endif %}<a href="{{ i.url }}">{{ i.qty ~ '' × '' if i.qty > 1 }}{{ i.item }}</a> {{ vi.get(i.verdict, '''') }}<br><small>{{ i.name }}{% if i.size_note %} · <font color="#e67700">{{ i.size_note }}</font>{% endif %}</small></td><td>${{ ''%.2f'' | format(i.line) }}</td></tr>
+      <tr><td>{% if i.image %}<img src="{{ i.image }}">{% endif %}<a href="{{ i.url }}">{{ i.qty ~ '' × '' if i.qty > 1 }}{{ i.item }}</a> {{ vi.get(i.verdict, '''') }}<br><small>{{ i.name }}{% if i.similar %} · <font color="#e67700">similar product</font>{% endif %}{% if i.size_note %} · <font color="#e67700">{{ i.size_note }}</font>{% endif %}</small></td><td>${{ ''%.2f'' | format(i.line) }}</td></tr>
 
       {% endfor %}
 
@@ -1898,6 +1898,868 @@ sections:
       {% endfor %}
 
       '
+- type: grid
+  cards:
+  - type: heading
+    heading: Fix a match
+    icon: mdi:swap-horizontal
+  - type: entities
+    card_mod:
+      style: 'ha-card { border-radius: 18px; border: 1px solid var(--divider-color); box-shadow: none; }'
+    entities:
+    - entity: select.grocery_saver_fix_a_match
+      name: Item
+  - type: markdown
+    text_only: true
+    content: '{% set e = ''select.grocery_saver_fix_a_match'' %}<small>{% if is_state(e, ''Choose an item…'') %}Wrong product picked for something? Choose the item and tap the right product at any store. It stays locked to that product.{% elif state_attr(e,''loading'') %}<ha-icon icon="mdi:loading"></ha-icon> Loading products…{% else %}Green outline = product in use. Tap another to lock it in for that store.{% endif %}</small>'
+  - type: custom:button-card
+    entity: select.grocery_saver_fix_a_match
+    show_icon: false
+    show_name: false
+    show_state: false
+    visibility:
+    - condition: state
+      entity: select.grocery_saver_fix_a_match
+      state_not: Choose an item…
+    styles:
+      card:
+      - padding: 10px 12px
+      - border-radius: 14px
+      - box-shadow: none
+      - display: '[[[ const c = (states[''select.grocery_saver_fix_a_match''].attributes.candidates || [])[0] || {}; return c.name ? ''block'' : ''none''; ]]]'
+      - border: '[[[ const c = (states[''select.grocery_saver_fix_a_match''].attributes.candidates || [])[0] || {}; return c.current ? ''2px solid var(--success-color, #2f9e44)'' : ''1px solid var(--divider-color)''; ]]]'
+      grid:
+      - grid-template-areas: '"img title price" "img meta tag"'
+      - grid-template-columns: 48px 1fr auto
+      - column-gap: 12px
+      - row-gap: 2px
+      - text-align: left
+      custom_fields:
+        img:
+        - align-self: center
+        title:
+        - font-weight: '500'
+        - font-size: 13px
+        - justify-self: start
+        - white-space: normal
+        meta:
+        - font-size: 12px
+        - color: var(--secondary-text-color)
+        - justify-self: start
+        - white-space: normal
+        price:
+        - font-weight: '700'
+        - justify-self: end
+        tag:
+        - font-size: 11px
+        - justify-self: end
+        - color: 'var(--success-color, #2f9e44)'
+        - font-weight: '600'
+    tap_action:
+      action: perform-action
+      perform_action: grocery_saver.use_candidate
+      data:
+        index: 1
+      haptic: success
+    custom_fields:
+      img: '[[[ const c = (states[''select.grocery_saver_fix_a_match''].attributes.candidates || [])[0] || {}; return c.image ? ''<img src="'' + c.image + ''" style="width:48px;height:48px;object-fit:contain;background:#fff;border-radius:10px;display:block">'' : ''''; ]]]'
+      title: '[[[ const c = (states[''select.grocery_saver_fix_a_match''].attributes.candidates || [])[0] || {}; return c.name || ''''; ]]]'
+      meta: '[[[ const c = (states[''select.grocery_saver_fix_a_match''].attributes.candidates || [])[0] || {}; const col = ({Woolworths:''#178841'',Coles:''#e01a22'',Aldi:''#1d4fa3''})[c.store] || ''inherit''; return ''<span style="color:'' + col + '';font-weight:600">'' + (c.store || '''') + ''</span>'' + (c.unit ? '' · '' + c.unit : ''''); ]]]'
+      price: '[[[ const c = (states[''select.grocery_saver_fix_a_match''].attributes.candidates || [])[0] || {}; return c.price ? ''$'' + Number(c.price).toFixed(2) : ''''; ]]]'
+      tag: '[[[ const c = (states[''select.grocery_saver_fix_a_match''].attributes.candidates || [])[0] || {}; return c.pinned ? ''LOCKED'' : (c.current ? ''IN USE'' : ''''); ]]]'
+  - type: custom:button-card
+    entity: select.grocery_saver_fix_a_match
+    show_icon: false
+    show_name: false
+    show_state: false
+    visibility:
+    - condition: state
+      entity: select.grocery_saver_fix_a_match
+      state_not: Choose an item…
+    styles:
+      card:
+      - padding: 10px 12px
+      - border-radius: 14px
+      - box-shadow: none
+      - display: '[[[ const c = (states[''select.grocery_saver_fix_a_match''].attributes.candidates || [])[1] || {}; return c.name ? ''block'' : ''none''; ]]]'
+      - border: '[[[ const c = (states[''select.grocery_saver_fix_a_match''].attributes.candidates || [])[1] || {}; return c.current ? ''2px solid var(--success-color, #2f9e44)'' : ''1px solid var(--divider-color)''; ]]]'
+      grid:
+      - grid-template-areas: '"img title price" "img meta tag"'
+      - grid-template-columns: 48px 1fr auto
+      - column-gap: 12px
+      - row-gap: 2px
+      - text-align: left
+      custom_fields:
+        img:
+        - align-self: center
+        title:
+        - font-weight: '500'
+        - font-size: 13px
+        - justify-self: start
+        - white-space: normal
+        meta:
+        - font-size: 12px
+        - color: var(--secondary-text-color)
+        - justify-self: start
+        - white-space: normal
+        price:
+        - font-weight: '700'
+        - justify-self: end
+        tag:
+        - font-size: 11px
+        - justify-self: end
+        - color: 'var(--success-color, #2f9e44)'
+        - font-weight: '600'
+    tap_action:
+      action: perform-action
+      perform_action: grocery_saver.use_candidate
+      data:
+        index: 2
+      haptic: success
+    custom_fields:
+      img: '[[[ const c = (states[''select.grocery_saver_fix_a_match''].attributes.candidates || [])[1] || {}; return c.image ? ''<img src="'' + c.image + ''" style="width:48px;height:48px;object-fit:contain;background:#fff;border-radius:10px;display:block">'' : ''''; ]]]'
+      title: '[[[ const c = (states[''select.grocery_saver_fix_a_match''].attributes.candidates || [])[1] || {}; return c.name || ''''; ]]]'
+      meta: '[[[ const c = (states[''select.grocery_saver_fix_a_match''].attributes.candidates || [])[1] || {}; const col = ({Woolworths:''#178841'',Coles:''#e01a22'',Aldi:''#1d4fa3''})[c.store] || ''inherit''; return ''<span style="color:'' + col + '';font-weight:600">'' + (c.store || '''') + ''</span>'' + (c.unit ? '' · '' + c.unit : ''''); ]]]'
+      price: '[[[ const c = (states[''select.grocery_saver_fix_a_match''].attributes.candidates || [])[1] || {}; return c.price ? ''$'' + Number(c.price).toFixed(2) : ''''; ]]]'
+      tag: '[[[ const c = (states[''select.grocery_saver_fix_a_match''].attributes.candidates || [])[1] || {}; return c.pinned ? ''LOCKED'' : (c.current ? ''IN USE'' : ''''); ]]]'
+  - type: custom:button-card
+    entity: select.grocery_saver_fix_a_match
+    show_icon: false
+    show_name: false
+    show_state: false
+    visibility:
+    - condition: state
+      entity: select.grocery_saver_fix_a_match
+      state_not: Choose an item…
+    styles:
+      card:
+      - padding: 10px 12px
+      - border-radius: 14px
+      - box-shadow: none
+      - display: '[[[ const c = (states[''select.grocery_saver_fix_a_match''].attributes.candidates || [])[2] || {}; return c.name ? ''block'' : ''none''; ]]]'
+      - border: '[[[ const c = (states[''select.grocery_saver_fix_a_match''].attributes.candidates || [])[2] || {}; return c.current ? ''2px solid var(--success-color, #2f9e44)'' : ''1px solid var(--divider-color)''; ]]]'
+      grid:
+      - grid-template-areas: '"img title price" "img meta tag"'
+      - grid-template-columns: 48px 1fr auto
+      - column-gap: 12px
+      - row-gap: 2px
+      - text-align: left
+      custom_fields:
+        img:
+        - align-self: center
+        title:
+        - font-weight: '500'
+        - font-size: 13px
+        - justify-self: start
+        - white-space: normal
+        meta:
+        - font-size: 12px
+        - color: var(--secondary-text-color)
+        - justify-self: start
+        - white-space: normal
+        price:
+        - font-weight: '700'
+        - justify-self: end
+        tag:
+        - font-size: 11px
+        - justify-self: end
+        - color: 'var(--success-color, #2f9e44)'
+        - font-weight: '600'
+    tap_action:
+      action: perform-action
+      perform_action: grocery_saver.use_candidate
+      data:
+        index: 3
+      haptic: success
+    custom_fields:
+      img: '[[[ const c = (states[''select.grocery_saver_fix_a_match''].attributes.candidates || [])[2] || {}; return c.image ? ''<img src="'' + c.image + ''" style="width:48px;height:48px;object-fit:contain;background:#fff;border-radius:10px;display:block">'' : ''''; ]]]'
+      title: '[[[ const c = (states[''select.grocery_saver_fix_a_match''].attributes.candidates || [])[2] || {}; return c.name || ''''; ]]]'
+      meta: '[[[ const c = (states[''select.grocery_saver_fix_a_match''].attributes.candidates || [])[2] || {}; const col = ({Woolworths:''#178841'',Coles:''#e01a22'',Aldi:''#1d4fa3''})[c.store] || ''inherit''; return ''<span style="color:'' + col + '';font-weight:600">'' + (c.store || '''') + ''</span>'' + (c.unit ? '' · '' + c.unit : ''''); ]]]'
+      price: '[[[ const c = (states[''select.grocery_saver_fix_a_match''].attributes.candidates || [])[2] || {}; return c.price ? ''$'' + Number(c.price).toFixed(2) : ''''; ]]]'
+      tag: '[[[ const c = (states[''select.grocery_saver_fix_a_match''].attributes.candidates || [])[2] || {}; return c.pinned ? ''LOCKED'' : (c.current ? ''IN USE'' : ''''); ]]]'
+  - type: custom:button-card
+    entity: select.grocery_saver_fix_a_match
+    show_icon: false
+    show_name: false
+    show_state: false
+    visibility:
+    - condition: state
+      entity: select.grocery_saver_fix_a_match
+      state_not: Choose an item…
+    styles:
+      card:
+      - padding: 10px 12px
+      - border-radius: 14px
+      - box-shadow: none
+      - display: '[[[ const c = (states[''select.grocery_saver_fix_a_match''].attributes.candidates || [])[3] || {}; return c.name ? ''block'' : ''none''; ]]]'
+      - border: '[[[ const c = (states[''select.grocery_saver_fix_a_match''].attributes.candidates || [])[3] || {}; return c.current ? ''2px solid var(--success-color, #2f9e44)'' : ''1px solid var(--divider-color)''; ]]]'
+      grid:
+      - grid-template-areas: '"img title price" "img meta tag"'
+      - grid-template-columns: 48px 1fr auto
+      - column-gap: 12px
+      - row-gap: 2px
+      - text-align: left
+      custom_fields:
+        img:
+        - align-self: center
+        title:
+        - font-weight: '500'
+        - font-size: 13px
+        - justify-self: start
+        - white-space: normal
+        meta:
+        - font-size: 12px
+        - color: var(--secondary-text-color)
+        - justify-self: start
+        - white-space: normal
+        price:
+        - font-weight: '700'
+        - justify-self: end
+        tag:
+        - font-size: 11px
+        - justify-self: end
+        - color: 'var(--success-color, #2f9e44)'
+        - font-weight: '600'
+    tap_action:
+      action: perform-action
+      perform_action: grocery_saver.use_candidate
+      data:
+        index: 4
+      haptic: success
+    custom_fields:
+      img: '[[[ const c = (states[''select.grocery_saver_fix_a_match''].attributes.candidates || [])[3] || {}; return c.image ? ''<img src="'' + c.image + ''" style="width:48px;height:48px;object-fit:contain;background:#fff;border-radius:10px;display:block">'' : ''''; ]]]'
+      title: '[[[ const c = (states[''select.grocery_saver_fix_a_match''].attributes.candidates || [])[3] || {}; return c.name || ''''; ]]]'
+      meta: '[[[ const c = (states[''select.grocery_saver_fix_a_match''].attributes.candidates || [])[3] || {}; const col = ({Woolworths:''#178841'',Coles:''#e01a22'',Aldi:''#1d4fa3''})[c.store] || ''inherit''; return ''<span style="color:'' + col + '';font-weight:600">'' + (c.store || '''') + ''</span>'' + (c.unit ? '' · '' + c.unit : ''''); ]]]'
+      price: '[[[ const c = (states[''select.grocery_saver_fix_a_match''].attributes.candidates || [])[3] || {}; return c.price ? ''$'' + Number(c.price).toFixed(2) : ''''; ]]]'
+      tag: '[[[ const c = (states[''select.grocery_saver_fix_a_match''].attributes.candidates || [])[3] || {}; return c.pinned ? ''LOCKED'' : (c.current ? ''IN USE'' : ''''); ]]]'
+  - type: custom:button-card
+    entity: select.grocery_saver_fix_a_match
+    show_icon: false
+    show_name: false
+    show_state: false
+    visibility:
+    - condition: state
+      entity: select.grocery_saver_fix_a_match
+      state_not: Choose an item…
+    styles:
+      card:
+      - padding: 10px 12px
+      - border-radius: 14px
+      - box-shadow: none
+      - display: '[[[ const c = (states[''select.grocery_saver_fix_a_match''].attributes.candidates || [])[4] || {}; return c.name ? ''block'' : ''none''; ]]]'
+      - border: '[[[ const c = (states[''select.grocery_saver_fix_a_match''].attributes.candidates || [])[4] || {}; return c.current ? ''2px solid var(--success-color, #2f9e44)'' : ''1px solid var(--divider-color)''; ]]]'
+      grid:
+      - grid-template-areas: '"img title price" "img meta tag"'
+      - grid-template-columns: 48px 1fr auto
+      - column-gap: 12px
+      - row-gap: 2px
+      - text-align: left
+      custom_fields:
+        img:
+        - align-self: center
+        title:
+        - font-weight: '500'
+        - font-size: 13px
+        - justify-self: start
+        - white-space: normal
+        meta:
+        - font-size: 12px
+        - color: var(--secondary-text-color)
+        - justify-self: start
+        - white-space: normal
+        price:
+        - font-weight: '700'
+        - justify-self: end
+        tag:
+        - font-size: 11px
+        - justify-self: end
+        - color: 'var(--success-color, #2f9e44)'
+        - font-weight: '600'
+    tap_action:
+      action: perform-action
+      perform_action: grocery_saver.use_candidate
+      data:
+        index: 5
+      haptic: success
+    custom_fields:
+      img: '[[[ const c = (states[''select.grocery_saver_fix_a_match''].attributes.candidates || [])[4] || {}; return c.image ? ''<img src="'' + c.image + ''" style="width:48px;height:48px;object-fit:contain;background:#fff;border-radius:10px;display:block">'' : ''''; ]]]'
+      title: '[[[ const c = (states[''select.grocery_saver_fix_a_match''].attributes.candidates || [])[4] || {}; return c.name || ''''; ]]]'
+      meta: '[[[ const c = (states[''select.grocery_saver_fix_a_match''].attributes.candidates || [])[4] || {}; const col = ({Woolworths:''#178841'',Coles:''#e01a22'',Aldi:''#1d4fa3''})[c.store] || ''inherit''; return ''<span style="color:'' + col + '';font-weight:600">'' + (c.store || '''') + ''</span>'' + (c.unit ? '' · '' + c.unit : ''''); ]]]'
+      price: '[[[ const c = (states[''select.grocery_saver_fix_a_match''].attributes.candidates || [])[4] || {}; return c.price ? ''$'' + Number(c.price).toFixed(2) : ''''; ]]]'
+      tag: '[[[ const c = (states[''select.grocery_saver_fix_a_match''].attributes.candidates || [])[4] || {}; return c.pinned ? ''LOCKED'' : (c.current ? ''IN USE'' : ''''); ]]]'
+  - type: custom:button-card
+    entity: select.grocery_saver_fix_a_match
+    show_icon: false
+    show_name: false
+    show_state: false
+    visibility:
+    - condition: state
+      entity: select.grocery_saver_fix_a_match
+      state_not: Choose an item…
+    styles:
+      card:
+      - padding: 10px 12px
+      - border-radius: 14px
+      - box-shadow: none
+      - display: '[[[ const c = (states[''select.grocery_saver_fix_a_match''].attributes.candidates || [])[5] || {}; return c.name ? ''block'' : ''none''; ]]]'
+      - border: '[[[ const c = (states[''select.grocery_saver_fix_a_match''].attributes.candidates || [])[5] || {}; return c.current ? ''2px solid var(--success-color, #2f9e44)'' : ''1px solid var(--divider-color)''; ]]]'
+      grid:
+      - grid-template-areas: '"img title price" "img meta tag"'
+      - grid-template-columns: 48px 1fr auto
+      - column-gap: 12px
+      - row-gap: 2px
+      - text-align: left
+      custom_fields:
+        img:
+        - align-self: center
+        title:
+        - font-weight: '500'
+        - font-size: 13px
+        - justify-self: start
+        - white-space: normal
+        meta:
+        - font-size: 12px
+        - color: var(--secondary-text-color)
+        - justify-self: start
+        - white-space: normal
+        price:
+        - font-weight: '700'
+        - justify-self: end
+        tag:
+        - font-size: 11px
+        - justify-self: end
+        - color: 'var(--success-color, #2f9e44)'
+        - font-weight: '600'
+    tap_action:
+      action: perform-action
+      perform_action: grocery_saver.use_candidate
+      data:
+        index: 6
+      haptic: success
+    custom_fields:
+      img: '[[[ const c = (states[''select.grocery_saver_fix_a_match''].attributes.candidates || [])[5] || {}; return c.image ? ''<img src="'' + c.image + ''" style="width:48px;height:48px;object-fit:contain;background:#fff;border-radius:10px;display:block">'' : ''''; ]]]'
+      title: '[[[ const c = (states[''select.grocery_saver_fix_a_match''].attributes.candidates || [])[5] || {}; return c.name || ''''; ]]]'
+      meta: '[[[ const c = (states[''select.grocery_saver_fix_a_match''].attributes.candidates || [])[5] || {}; const col = ({Woolworths:''#178841'',Coles:''#e01a22'',Aldi:''#1d4fa3''})[c.store] || ''inherit''; return ''<span style="color:'' + col + '';font-weight:600">'' + (c.store || '''') + ''</span>'' + (c.unit ? '' · '' + c.unit : ''''); ]]]'
+      price: '[[[ const c = (states[''select.grocery_saver_fix_a_match''].attributes.candidates || [])[5] || {}; return c.price ? ''$'' + Number(c.price).toFixed(2) : ''''; ]]]'
+      tag: '[[[ const c = (states[''select.grocery_saver_fix_a_match''].attributes.candidates || [])[5] || {}; return c.pinned ? ''LOCKED'' : (c.current ? ''IN USE'' : ''''); ]]]'
+  - type: custom:button-card
+    entity: select.grocery_saver_fix_a_match
+    show_icon: false
+    show_name: false
+    show_state: false
+    visibility:
+    - condition: state
+      entity: select.grocery_saver_fix_a_match
+      state_not: Choose an item…
+    styles:
+      card:
+      - padding: 10px 12px
+      - border-radius: 14px
+      - box-shadow: none
+      - display: '[[[ const c = (states[''select.grocery_saver_fix_a_match''].attributes.candidates || [])[6] || {}; return c.name ? ''block'' : ''none''; ]]]'
+      - border: '[[[ const c = (states[''select.grocery_saver_fix_a_match''].attributes.candidates || [])[6] || {}; return c.current ? ''2px solid var(--success-color, #2f9e44)'' : ''1px solid var(--divider-color)''; ]]]'
+      grid:
+      - grid-template-areas: '"img title price" "img meta tag"'
+      - grid-template-columns: 48px 1fr auto
+      - column-gap: 12px
+      - row-gap: 2px
+      - text-align: left
+      custom_fields:
+        img:
+        - align-self: center
+        title:
+        - font-weight: '500'
+        - font-size: 13px
+        - justify-self: start
+        - white-space: normal
+        meta:
+        - font-size: 12px
+        - color: var(--secondary-text-color)
+        - justify-self: start
+        - white-space: normal
+        price:
+        - font-weight: '700'
+        - justify-self: end
+        tag:
+        - font-size: 11px
+        - justify-self: end
+        - color: 'var(--success-color, #2f9e44)'
+        - font-weight: '600'
+    tap_action:
+      action: perform-action
+      perform_action: grocery_saver.use_candidate
+      data:
+        index: 7
+      haptic: success
+    custom_fields:
+      img: '[[[ const c = (states[''select.grocery_saver_fix_a_match''].attributes.candidates || [])[6] || {}; return c.image ? ''<img src="'' + c.image + ''" style="width:48px;height:48px;object-fit:contain;background:#fff;border-radius:10px;display:block">'' : ''''; ]]]'
+      title: '[[[ const c = (states[''select.grocery_saver_fix_a_match''].attributes.candidates || [])[6] || {}; return c.name || ''''; ]]]'
+      meta: '[[[ const c = (states[''select.grocery_saver_fix_a_match''].attributes.candidates || [])[6] || {}; const col = ({Woolworths:''#178841'',Coles:''#e01a22'',Aldi:''#1d4fa3''})[c.store] || ''inherit''; return ''<span style="color:'' + col + '';font-weight:600">'' + (c.store || '''') + ''</span>'' + (c.unit ? '' · '' + c.unit : ''''); ]]]'
+      price: '[[[ const c = (states[''select.grocery_saver_fix_a_match''].attributes.candidates || [])[6] || {}; return c.price ? ''$'' + Number(c.price).toFixed(2) : ''''; ]]]'
+      tag: '[[[ const c = (states[''select.grocery_saver_fix_a_match''].attributes.candidates || [])[6] || {}; return c.pinned ? ''LOCKED'' : (c.current ? ''IN USE'' : ''''); ]]]'
+  - type: custom:button-card
+    entity: select.grocery_saver_fix_a_match
+    show_icon: false
+    show_name: false
+    show_state: false
+    visibility:
+    - condition: state
+      entity: select.grocery_saver_fix_a_match
+      state_not: Choose an item…
+    styles:
+      card:
+      - padding: 10px 12px
+      - border-radius: 14px
+      - box-shadow: none
+      - display: '[[[ const c = (states[''select.grocery_saver_fix_a_match''].attributes.candidates || [])[7] || {}; return c.name ? ''block'' : ''none''; ]]]'
+      - border: '[[[ const c = (states[''select.grocery_saver_fix_a_match''].attributes.candidates || [])[7] || {}; return c.current ? ''2px solid var(--success-color, #2f9e44)'' : ''1px solid var(--divider-color)''; ]]]'
+      grid:
+      - grid-template-areas: '"img title price" "img meta tag"'
+      - grid-template-columns: 48px 1fr auto
+      - column-gap: 12px
+      - row-gap: 2px
+      - text-align: left
+      custom_fields:
+        img:
+        - align-self: center
+        title:
+        - font-weight: '500'
+        - font-size: 13px
+        - justify-self: start
+        - white-space: normal
+        meta:
+        - font-size: 12px
+        - color: var(--secondary-text-color)
+        - justify-self: start
+        - white-space: normal
+        price:
+        - font-weight: '700'
+        - justify-self: end
+        tag:
+        - font-size: 11px
+        - justify-self: end
+        - color: 'var(--success-color, #2f9e44)'
+        - font-weight: '600'
+    tap_action:
+      action: perform-action
+      perform_action: grocery_saver.use_candidate
+      data:
+        index: 8
+      haptic: success
+    custom_fields:
+      img: '[[[ const c = (states[''select.grocery_saver_fix_a_match''].attributes.candidates || [])[7] || {}; return c.image ? ''<img src="'' + c.image + ''" style="width:48px;height:48px;object-fit:contain;background:#fff;border-radius:10px;display:block">'' : ''''; ]]]'
+      title: '[[[ const c = (states[''select.grocery_saver_fix_a_match''].attributes.candidates || [])[7] || {}; return c.name || ''''; ]]]'
+      meta: '[[[ const c = (states[''select.grocery_saver_fix_a_match''].attributes.candidates || [])[7] || {}; const col = ({Woolworths:''#178841'',Coles:''#e01a22'',Aldi:''#1d4fa3''})[c.store] || ''inherit''; return ''<span style="color:'' + col + '';font-weight:600">'' + (c.store || '''') + ''</span>'' + (c.unit ? '' · '' + c.unit : ''''); ]]]'
+      price: '[[[ const c = (states[''select.grocery_saver_fix_a_match''].attributes.candidates || [])[7] || {}; return c.price ? ''$'' + Number(c.price).toFixed(2) : ''''; ]]]'
+      tag: '[[[ const c = (states[''select.grocery_saver_fix_a_match''].attributes.candidates || [])[7] || {}; return c.pinned ? ''LOCKED'' : (c.current ? ''IN USE'' : ''''); ]]]'
+  - type: custom:button-card
+    entity: select.grocery_saver_fix_a_match
+    show_icon: false
+    show_name: false
+    show_state: false
+    visibility:
+    - condition: state
+      entity: select.grocery_saver_fix_a_match
+      state_not: Choose an item…
+    styles:
+      card:
+      - padding: 10px 12px
+      - border-radius: 14px
+      - box-shadow: none
+      - display: '[[[ const c = (states[''select.grocery_saver_fix_a_match''].attributes.candidates || [])[8] || {}; return c.name ? ''block'' : ''none''; ]]]'
+      - border: '[[[ const c = (states[''select.grocery_saver_fix_a_match''].attributes.candidates || [])[8] || {}; return c.current ? ''2px solid var(--success-color, #2f9e44)'' : ''1px solid var(--divider-color)''; ]]]'
+      grid:
+      - grid-template-areas: '"img title price" "img meta tag"'
+      - grid-template-columns: 48px 1fr auto
+      - column-gap: 12px
+      - row-gap: 2px
+      - text-align: left
+      custom_fields:
+        img:
+        - align-self: center
+        title:
+        - font-weight: '500'
+        - font-size: 13px
+        - justify-self: start
+        - white-space: normal
+        meta:
+        - font-size: 12px
+        - color: var(--secondary-text-color)
+        - justify-self: start
+        - white-space: normal
+        price:
+        - font-weight: '700'
+        - justify-self: end
+        tag:
+        - font-size: 11px
+        - justify-self: end
+        - color: 'var(--success-color, #2f9e44)'
+        - font-weight: '600'
+    tap_action:
+      action: perform-action
+      perform_action: grocery_saver.use_candidate
+      data:
+        index: 9
+      haptic: success
+    custom_fields:
+      img: '[[[ const c = (states[''select.grocery_saver_fix_a_match''].attributes.candidates || [])[8] || {}; return c.image ? ''<img src="'' + c.image + ''" style="width:48px;height:48px;object-fit:contain;background:#fff;border-radius:10px;display:block">'' : ''''; ]]]'
+      title: '[[[ const c = (states[''select.grocery_saver_fix_a_match''].attributes.candidates || [])[8] || {}; return c.name || ''''; ]]]'
+      meta: '[[[ const c = (states[''select.grocery_saver_fix_a_match''].attributes.candidates || [])[8] || {}; const col = ({Woolworths:''#178841'',Coles:''#e01a22'',Aldi:''#1d4fa3''})[c.store] || ''inherit''; return ''<span style="color:'' + col + '';font-weight:600">'' + (c.store || '''') + ''</span>'' + (c.unit ? '' · '' + c.unit : ''''); ]]]'
+      price: '[[[ const c = (states[''select.grocery_saver_fix_a_match''].attributes.candidates || [])[8] || {}; return c.price ? ''$'' + Number(c.price).toFixed(2) : ''''; ]]]'
+      tag: '[[[ const c = (states[''select.grocery_saver_fix_a_match''].attributes.candidates || [])[8] || {}; return c.pinned ? ''LOCKED'' : (c.current ? ''IN USE'' : ''''); ]]]'
+  - type: custom:button-card
+    entity: select.grocery_saver_fix_a_match
+    show_icon: false
+    show_name: false
+    show_state: false
+    visibility:
+    - condition: state
+      entity: select.grocery_saver_fix_a_match
+      state_not: Choose an item…
+    styles:
+      card:
+      - padding: 10px 12px
+      - border-radius: 14px
+      - box-shadow: none
+      - display: '[[[ const c = (states[''select.grocery_saver_fix_a_match''].attributes.candidates || [])[9] || {}; return c.name ? ''block'' : ''none''; ]]]'
+      - border: '[[[ const c = (states[''select.grocery_saver_fix_a_match''].attributes.candidates || [])[9] || {}; return c.current ? ''2px solid var(--success-color, #2f9e44)'' : ''1px solid var(--divider-color)''; ]]]'
+      grid:
+      - grid-template-areas: '"img title price" "img meta tag"'
+      - grid-template-columns: 48px 1fr auto
+      - column-gap: 12px
+      - row-gap: 2px
+      - text-align: left
+      custom_fields:
+        img:
+        - align-self: center
+        title:
+        - font-weight: '500'
+        - font-size: 13px
+        - justify-self: start
+        - white-space: normal
+        meta:
+        - font-size: 12px
+        - color: var(--secondary-text-color)
+        - justify-self: start
+        - white-space: normal
+        price:
+        - font-weight: '700'
+        - justify-self: end
+        tag:
+        - font-size: 11px
+        - justify-self: end
+        - color: 'var(--success-color, #2f9e44)'
+        - font-weight: '600'
+    tap_action:
+      action: perform-action
+      perform_action: grocery_saver.use_candidate
+      data:
+        index: 10
+      haptic: success
+    custom_fields:
+      img: '[[[ const c = (states[''select.grocery_saver_fix_a_match''].attributes.candidates || [])[9] || {}; return c.image ? ''<img src="'' + c.image + ''" style="width:48px;height:48px;object-fit:contain;background:#fff;border-radius:10px;display:block">'' : ''''; ]]]'
+      title: '[[[ const c = (states[''select.grocery_saver_fix_a_match''].attributes.candidates || [])[9] || {}; return c.name || ''''; ]]]'
+      meta: '[[[ const c = (states[''select.grocery_saver_fix_a_match''].attributes.candidates || [])[9] || {}; const col = ({Woolworths:''#178841'',Coles:''#e01a22'',Aldi:''#1d4fa3''})[c.store] || ''inherit''; return ''<span style="color:'' + col + '';font-weight:600">'' + (c.store || '''') + ''</span>'' + (c.unit ? '' · '' + c.unit : ''''); ]]]'
+      price: '[[[ const c = (states[''select.grocery_saver_fix_a_match''].attributes.candidates || [])[9] || {}; return c.price ? ''$'' + Number(c.price).toFixed(2) : ''''; ]]]'
+      tag: '[[[ const c = (states[''select.grocery_saver_fix_a_match''].attributes.candidates || [])[9] || {}; return c.pinned ? ''LOCKED'' : (c.current ? ''IN USE'' : ''''); ]]]'
+  - type: custom:button-card
+    entity: select.grocery_saver_fix_a_match
+    show_icon: false
+    show_name: false
+    show_state: false
+    visibility:
+    - condition: state
+      entity: select.grocery_saver_fix_a_match
+      state_not: Choose an item…
+    styles:
+      card:
+      - padding: 10px 12px
+      - border-radius: 14px
+      - box-shadow: none
+      - display: '[[[ const c = (states[''select.grocery_saver_fix_a_match''].attributes.candidates || [])[10] || {}; return c.name ? ''block'' : ''none''; ]]]'
+      - border: '[[[ const c = (states[''select.grocery_saver_fix_a_match''].attributes.candidates || [])[10] || {}; return c.current ? ''2px solid var(--success-color, #2f9e44)'' : ''1px solid var(--divider-color)''; ]]]'
+      grid:
+      - grid-template-areas: '"img title price" "img meta tag"'
+      - grid-template-columns: 48px 1fr auto
+      - column-gap: 12px
+      - row-gap: 2px
+      - text-align: left
+      custom_fields:
+        img:
+        - align-self: center
+        title:
+        - font-weight: '500'
+        - font-size: 13px
+        - justify-self: start
+        - white-space: normal
+        meta:
+        - font-size: 12px
+        - color: var(--secondary-text-color)
+        - justify-self: start
+        - white-space: normal
+        price:
+        - font-weight: '700'
+        - justify-self: end
+        tag:
+        - font-size: 11px
+        - justify-self: end
+        - color: 'var(--success-color, #2f9e44)'
+        - font-weight: '600'
+    tap_action:
+      action: perform-action
+      perform_action: grocery_saver.use_candidate
+      data:
+        index: 11
+      haptic: success
+    custom_fields:
+      img: '[[[ const c = (states[''select.grocery_saver_fix_a_match''].attributes.candidates || [])[10] || {}; return c.image ? ''<img src="'' + c.image + ''" style="width:48px;height:48px;object-fit:contain;background:#fff;border-radius:10px;display:block">'' : ''''; ]]]'
+      title: '[[[ const c = (states[''select.grocery_saver_fix_a_match''].attributes.candidates || [])[10] || {}; return c.name || ''''; ]]]'
+      meta: '[[[ const c = (states[''select.grocery_saver_fix_a_match''].attributes.candidates || [])[10] || {}; const col = ({Woolworths:''#178841'',Coles:''#e01a22'',Aldi:''#1d4fa3''})[c.store] || ''inherit''; return ''<span style="color:'' + col + '';font-weight:600">'' + (c.store || '''') + ''</span>'' + (c.unit ? '' · '' + c.unit : ''''); ]]]'
+      price: '[[[ const c = (states[''select.grocery_saver_fix_a_match''].attributes.candidates || [])[10] || {}; return c.price ? ''$'' + Number(c.price).toFixed(2) : ''''; ]]]'
+      tag: '[[[ const c = (states[''select.grocery_saver_fix_a_match''].attributes.candidates || [])[10] || {}; return c.pinned ? ''LOCKED'' : (c.current ? ''IN USE'' : ''''); ]]]'
+  - type: custom:button-card
+    entity: select.grocery_saver_fix_a_match
+    show_icon: false
+    show_name: false
+    show_state: false
+    visibility:
+    - condition: state
+      entity: select.grocery_saver_fix_a_match
+      state_not: Choose an item…
+    styles:
+      card:
+      - padding: 10px 12px
+      - border-radius: 14px
+      - box-shadow: none
+      - display: '[[[ const c = (states[''select.grocery_saver_fix_a_match''].attributes.candidates || [])[11] || {}; return c.name ? ''block'' : ''none''; ]]]'
+      - border: '[[[ const c = (states[''select.grocery_saver_fix_a_match''].attributes.candidates || [])[11] || {}; return c.current ? ''2px solid var(--success-color, #2f9e44)'' : ''1px solid var(--divider-color)''; ]]]'
+      grid:
+      - grid-template-areas: '"img title price" "img meta tag"'
+      - grid-template-columns: 48px 1fr auto
+      - column-gap: 12px
+      - row-gap: 2px
+      - text-align: left
+      custom_fields:
+        img:
+        - align-self: center
+        title:
+        - font-weight: '500'
+        - font-size: 13px
+        - justify-self: start
+        - white-space: normal
+        meta:
+        - font-size: 12px
+        - color: var(--secondary-text-color)
+        - justify-self: start
+        - white-space: normal
+        price:
+        - font-weight: '700'
+        - justify-self: end
+        tag:
+        - font-size: 11px
+        - justify-self: end
+        - color: 'var(--success-color, #2f9e44)'
+        - font-weight: '600'
+    tap_action:
+      action: perform-action
+      perform_action: grocery_saver.use_candidate
+      data:
+        index: 12
+      haptic: success
+    custom_fields:
+      img: '[[[ const c = (states[''select.grocery_saver_fix_a_match''].attributes.candidates || [])[11] || {}; return c.image ? ''<img src="'' + c.image + ''" style="width:48px;height:48px;object-fit:contain;background:#fff;border-radius:10px;display:block">'' : ''''; ]]]'
+      title: '[[[ const c = (states[''select.grocery_saver_fix_a_match''].attributes.candidates || [])[11] || {}; return c.name || ''''; ]]]'
+      meta: '[[[ const c = (states[''select.grocery_saver_fix_a_match''].attributes.candidates || [])[11] || {}; const col = ({Woolworths:''#178841'',Coles:''#e01a22'',Aldi:''#1d4fa3''})[c.store] || ''inherit''; return ''<span style="color:'' + col + '';font-weight:600">'' + (c.store || '''') + ''</span>'' + (c.unit ? '' · '' + c.unit : ''''); ]]]'
+      price: '[[[ const c = (states[''select.grocery_saver_fix_a_match''].attributes.candidates || [])[11] || {}; return c.price ? ''$'' + Number(c.price).toFixed(2) : ''''; ]]]'
+      tag: '[[[ const c = (states[''select.grocery_saver_fix_a_match''].attributes.candidates || [])[11] || {}; return c.pinned ? ''LOCKED'' : (c.current ? ''IN USE'' : ''''); ]]]'
+  - type: custom:button-card
+    entity: select.grocery_saver_fix_a_match
+    show_icon: false
+    show_name: false
+    show_state: false
+    visibility:
+    - condition: state
+      entity: select.grocery_saver_fix_a_match
+      state_not: Choose an item…
+    styles:
+      card:
+      - padding: 10px 12px
+      - border-radius: 14px
+      - box-shadow: none
+      - display: '[[[ const c = (states[''select.grocery_saver_fix_a_match''].attributes.candidates || [])[12] || {}; return c.name ? ''block'' : ''none''; ]]]'
+      - border: '[[[ const c = (states[''select.grocery_saver_fix_a_match''].attributes.candidates || [])[12] || {}; return c.current ? ''2px solid var(--success-color, #2f9e44)'' : ''1px solid var(--divider-color)''; ]]]'
+      grid:
+      - grid-template-areas: '"img title price" "img meta tag"'
+      - grid-template-columns: 48px 1fr auto
+      - column-gap: 12px
+      - row-gap: 2px
+      - text-align: left
+      custom_fields:
+        img:
+        - align-self: center
+        title:
+        - font-weight: '500'
+        - font-size: 13px
+        - justify-self: start
+        - white-space: normal
+        meta:
+        - font-size: 12px
+        - color: var(--secondary-text-color)
+        - justify-self: start
+        - white-space: normal
+        price:
+        - font-weight: '700'
+        - justify-self: end
+        tag:
+        - font-size: 11px
+        - justify-self: end
+        - color: 'var(--success-color, #2f9e44)'
+        - font-weight: '600'
+    tap_action:
+      action: perform-action
+      perform_action: grocery_saver.use_candidate
+      data:
+        index: 13
+      haptic: success
+    custom_fields:
+      img: '[[[ const c = (states[''select.grocery_saver_fix_a_match''].attributes.candidates || [])[12] || {}; return c.image ? ''<img src="'' + c.image + ''" style="width:48px;height:48px;object-fit:contain;background:#fff;border-radius:10px;display:block">'' : ''''; ]]]'
+      title: '[[[ const c = (states[''select.grocery_saver_fix_a_match''].attributes.candidates || [])[12] || {}; return c.name || ''''; ]]]'
+      meta: '[[[ const c = (states[''select.grocery_saver_fix_a_match''].attributes.candidates || [])[12] || {}; const col = ({Woolworths:''#178841'',Coles:''#e01a22'',Aldi:''#1d4fa3''})[c.store] || ''inherit''; return ''<span style="color:'' + col + '';font-weight:600">'' + (c.store || '''') + ''</span>'' + (c.unit ? '' · '' + c.unit : ''''); ]]]'
+      price: '[[[ const c = (states[''select.grocery_saver_fix_a_match''].attributes.candidates || [])[12] || {}; return c.price ? ''$'' + Number(c.price).toFixed(2) : ''''; ]]]'
+      tag: '[[[ const c = (states[''select.grocery_saver_fix_a_match''].attributes.candidates || [])[12] || {}; return c.pinned ? ''LOCKED'' : (c.current ? ''IN USE'' : ''''); ]]]'
+  - type: custom:button-card
+    entity: select.grocery_saver_fix_a_match
+    show_icon: false
+    show_name: false
+    show_state: false
+    visibility:
+    - condition: state
+      entity: select.grocery_saver_fix_a_match
+      state_not: Choose an item…
+    styles:
+      card:
+      - padding: 10px 12px
+      - border-radius: 14px
+      - box-shadow: none
+      - display: '[[[ const c = (states[''select.grocery_saver_fix_a_match''].attributes.candidates || [])[13] || {}; return c.name ? ''block'' : ''none''; ]]]'
+      - border: '[[[ const c = (states[''select.grocery_saver_fix_a_match''].attributes.candidates || [])[13] || {}; return c.current ? ''2px solid var(--success-color, #2f9e44)'' : ''1px solid var(--divider-color)''; ]]]'
+      grid:
+      - grid-template-areas: '"img title price" "img meta tag"'
+      - grid-template-columns: 48px 1fr auto
+      - column-gap: 12px
+      - row-gap: 2px
+      - text-align: left
+      custom_fields:
+        img:
+        - align-self: center
+        title:
+        - font-weight: '500'
+        - font-size: 13px
+        - justify-self: start
+        - white-space: normal
+        meta:
+        - font-size: 12px
+        - color: var(--secondary-text-color)
+        - justify-self: start
+        - white-space: normal
+        price:
+        - font-weight: '700'
+        - justify-self: end
+        tag:
+        - font-size: 11px
+        - justify-self: end
+        - color: 'var(--success-color, #2f9e44)'
+        - font-weight: '600'
+    tap_action:
+      action: perform-action
+      perform_action: grocery_saver.use_candidate
+      data:
+        index: 14
+      haptic: success
+    custom_fields:
+      img: '[[[ const c = (states[''select.grocery_saver_fix_a_match''].attributes.candidates || [])[13] || {}; return c.image ? ''<img src="'' + c.image + ''" style="width:48px;height:48px;object-fit:contain;background:#fff;border-radius:10px;display:block">'' : ''''; ]]]'
+      title: '[[[ const c = (states[''select.grocery_saver_fix_a_match''].attributes.candidates || [])[13] || {}; return c.name || ''''; ]]]'
+      meta: '[[[ const c = (states[''select.grocery_saver_fix_a_match''].attributes.candidates || [])[13] || {}; const col = ({Woolworths:''#178841'',Coles:''#e01a22'',Aldi:''#1d4fa3''})[c.store] || ''inherit''; return ''<span style="color:'' + col + '';font-weight:600">'' + (c.store || '''') + ''</span>'' + (c.unit ? '' · '' + c.unit : ''''); ]]]'
+      price: '[[[ const c = (states[''select.grocery_saver_fix_a_match''].attributes.candidates || [])[13] || {}; return c.price ? ''$'' + Number(c.price).toFixed(2) : ''''; ]]]'
+      tag: '[[[ const c = (states[''select.grocery_saver_fix_a_match''].attributes.candidates || [])[13] || {}; return c.pinned ? ''LOCKED'' : (c.current ? ''IN USE'' : ''''); ]]]'
+  - type: custom:button-card
+    entity: select.grocery_saver_fix_a_match
+    show_icon: false
+    show_name: false
+    show_state: false
+    visibility:
+    - condition: state
+      entity: select.grocery_saver_fix_a_match
+      state_not: Choose an item…
+    styles:
+      card:
+      - padding: 10px 12px
+      - border-radius: 14px
+      - box-shadow: none
+      - display: '[[[ const c = (states[''select.grocery_saver_fix_a_match''].attributes.candidates || [])[14] || {}; return c.name ? ''block'' : ''none''; ]]]'
+      - border: '[[[ const c = (states[''select.grocery_saver_fix_a_match''].attributes.candidates || [])[14] || {}; return c.current ? ''2px solid var(--success-color, #2f9e44)'' : ''1px solid var(--divider-color)''; ]]]'
+      grid:
+      - grid-template-areas: '"img title price" "img meta tag"'
+      - grid-template-columns: 48px 1fr auto
+      - column-gap: 12px
+      - row-gap: 2px
+      - text-align: left
+      custom_fields:
+        img:
+        - align-self: center
+        title:
+        - font-weight: '500'
+        - font-size: 13px
+        - justify-self: start
+        - white-space: normal
+        meta:
+        - font-size: 12px
+        - color: var(--secondary-text-color)
+        - justify-self: start
+        - white-space: normal
+        price:
+        - font-weight: '700'
+        - justify-self: end
+        tag:
+        - font-size: 11px
+        - justify-self: end
+        - color: 'var(--success-color, #2f9e44)'
+        - font-weight: '600'
+    tap_action:
+      action: perform-action
+      perform_action: grocery_saver.use_candidate
+      data:
+        index: 15
+      haptic: success
+    custom_fields:
+      img: '[[[ const c = (states[''select.grocery_saver_fix_a_match''].attributes.candidates || [])[14] || {}; return c.image ? ''<img src="'' + c.image + ''" style="width:48px;height:48px;object-fit:contain;background:#fff;border-radius:10px;display:block">'' : ''''; ]]]'
+      title: '[[[ const c = (states[''select.grocery_saver_fix_a_match''].attributes.candidates || [])[14] || {}; return c.name || ''''; ]]]'
+      meta: '[[[ const c = (states[''select.grocery_saver_fix_a_match''].attributes.candidates || [])[14] || {}; const col = ({Woolworths:''#178841'',Coles:''#e01a22'',Aldi:''#1d4fa3''})[c.store] || ''inherit''; return ''<span style="color:'' + col + '';font-weight:600">'' + (c.store || '''') + ''</span>'' + (c.unit ? '' · '' + c.unit : ''''); ]]]'
+      price: '[[[ const c = (states[''select.grocery_saver_fix_a_match''].attributes.candidates || [])[14] || {}; return c.price ? ''$'' + Number(c.price).toFixed(2) : ''''; ]]]'
+      tag: '[[[ const c = (states[''select.grocery_saver_fix_a_match''].attributes.candidates || [])[14] || {}; return c.pinned ? ''LOCKED'' : (c.current ? ''IN USE'' : ''''); ]]]'
+  - type: custom:button-card
+    icon: mdi:auto-fix
+    name: Back to automatic for this item
+    layout: icon_name
+    tap_action:
+      action: perform-action
+      perform_action: grocery_saver.auto_match
+      haptic: light
+    styles:
+      card:
+      - padding: 10px 14px
+      - border-radius: 999px
+      - border: 1px solid var(--divider-color)
+      - box-shadow: none
+      icon:
+      - width: 18px
+      name:
+      - font-size: 13px
+      - justify-self: start
+    visibility:
+    - condition: state
+      entity: select.grocery_saver_fix_a_match
+      state_not: Choose an item…
 - type: grid
   cards:
   - type: heading
@@ -1965,7 +2827,7 @@ sections:
 
       {% for r in rows | sort(attribute=''save'', reverse=true) -%}
 
-      <tr><td>{{ r.qty ~ '' × '' if r.qty > 1 }}{{ r.item }}</td>{% for k,n in stores %}{% set p = r.prices.get(k) %}<td>{% if p %}{% if r.cheapest == k %}<strong>${{ ''%.2f'' | format(p.line) }}</strong>{% else %}${{ ''%.2f'' | format(p.line) }}{% endif %} {{ vi.get(p.verdict, '''') }}{% if p.unit %}<br><small>{{ p.unit }}</small>{% endif %}{% if p.size_note %}<br><small><font color="#e67700">{{ p.size_note }}</font></small>{% endif %}{% else %}<small>—</small>{% endif %}</td>{% endfor %}<td>{{ ''$%.2f'' | format(r.save) if r.save > 0 else '''' }}</td></tr>
+      <tr><td>{{ r.qty ~ '' × '' if r.qty > 1 }}{{ r.item }}</td>{% for k,n in stores %}{% set p = r.prices.get(k) %}<td>{% if p %}{% if r.cheapest == k %}<strong>${{ ''%.2f'' | format(p.line) }}</strong>{% else %}${{ ''%.2f'' | format(p.line) }}{% endif %} {{ vi.get(p.verdict, '''') }}{% if p.unit %}<br><small>{{ p.unit }}</small>{% endif %}{% if p.similar %}<br><small><font color="#e67700">similar</font></small>{% endif %}{% if p.size_note %}<br><small><font color="#e67700">{{ p.size_note }}</font></small>{% endif %}{% else %}<small>—</small>{% endif %}</td>{% endfor %}<td>{{ ''$%.2f'' | format(r.save) if r.save > 0 else '''' }}</td></tr>
 
       {% endfor %}
 

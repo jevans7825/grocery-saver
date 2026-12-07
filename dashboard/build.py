@@ -190,6 +190,44 @@ def deal_row(n):
     }
 
 
+def fix_row(n):
+    c = f"(states['select.grocery_saver_fix_a_match'].attributes.candidates || [])[{n - 1}] || {{}}"
+    return {
+        "type": "custom:button-card",
+        "entity": "select.grocery_saver_fix_a_match",
+        "show_icon": False, "show_name": False, "show_state": False,
+        "visibility": [{"condition": "state", "entity": "select.grocery_saver_fix_a_match", "state_not": "Choose an item…"}],
+        "styles": {
+            "card": [{"padding": "10px 12px"}, {"border-radius": "14px"}, {"box-shadow": "none"},
+                     {"display": f"[[[ const c = {c}; return c.name ? 'block' : 'none'; ]]]"},
+                     {"border": f"[[[ const c = {c}; return c.current ? '2px solid var(--success-color, #2f9e44)' : '1px solid var(--divider-color)'; ]]]"}],
+            "grid": [{"grid-template-areas": '"img title price" "img meta tag"'},
+                     {"grid-template-columns": "48px 1fr auto"}, {"column-gap": "12px"}, {"row-gap": "2px"}, {"text-align": "left"}],
+            "custom_fields": {
+                "img": [{"align-self": "center"}],
+                "title": [{"font-weight": "500"}, {"font-size": "13px"}, {"justify-self": "start"}, {"white-space": "normal"}],
+                "meta": [{"font-size": "12px"}, {"color": "var(--secondary-text-color)"}, {"justify-self": "start"}, {"white-space": "normal"}],
+                "price": [{"font-weight": "700"}, {"justify-self": "end"}],
+                "tag": [{"font-size": "11px"}, {"justify-self": "end"}, {"color": "var(--success-color, #2f9e44)"}, {"font-weight": "600"}],
+            },
+        },
+        "tap_action": {"action": "perform-action", "perform_action": "grocery_saver.use_candidate", "data": {"index": n}, "haptic": "success"},
+        "custom_fields": {
+            "img": f"""[[[ const c = {c}; return c.image ? '<img src="' + c.image + '" style="width:48px;height:48px;object-fit:contain;background:#fff;border-radius:10px;display:block">' : ''; ]]]""",
+            "title": f"[[[ const c = {c}; return c.name || ''; ]]]",
+            "meta": f"""[[[ const c = {c}; const col = ({COLOURS_JS})[c.store] || 'inherit'; return '<span style="color:' + col + ';font-weight:600">' + (c.store || '') + '</span>' + (c.unit ? ' · ' + c.unit : ''); ]]]""",
+            "price": f"[[[ const c = {c}; return c.price ? '$' + Number(c.price).toFixed(2) : ''; ]]]",
+            "tag": f"[[[ const c = {c}; return c.pinned ? 'LOCKED' : (c.current ? 'IN USE' : ''); ]]]",
+        },
+    }
+
+
+fix_note = {
+    "type": "markdown", "text_only": True,
+    "content": """{% set e = 'select.grocery_saver_fix_a_match' %}<small>{% if is_state(e, 'Choose an item…') %}Wrong product picked for something? Choose the item and tap the right product at any store. It stays locked to that product.{% elif state_attr(e,'loading') %}<ha-icon icon="mdi:loading"></ha-icon> Loading products…{% else %}Green outline = product in use. Tap another to lock it in for that store.{% endif %}</small>""",
+}
+
+
 watch_note = {
     "type": "markdown", "text_only": True,
     "content": """{% set w = 'sensor.grocery_saver_watch_list_deals' %}{% set a = states[w].attributes if states[w] else {} %}<small>{% if (a.watching or 0) == 0 %}Add the things you buy regularly to your watch list below, or tap "Watch my shopping list". They're priced quietly every night at 3:17 am.{% elif a.running %}<ha-icon icon="mdi:loading"></ha-icon> Checking {{ a.watching }} items…{% else %}{{ states(w) }} genuine deal{{ 's' if states(w)|int(0) != 1 }} among {{ a.watching }} watched items{% if a.last_run %} · checked {{ relative_time(as_datetime(a.last_run)) }} ago{% endif %}. Tap a deal to add it to your list.{% endif %}{% if a.pending %}<br><ha-icon icon="mdi:timer-sand"></ha-icon> On special, still learning the usual price: {{ a.pending | join(', ') }}{% endif %}{% for f in (a.fake or [])[:5] %}<br><ha-icon icon="mdi:alert-outline" style="color:#e67700"></ha-icon> {{ f.item }} at {{ {'woolworths':'Woolworths','coles':'Coles','aldi':'Aldi'}.get(f.store, f.store) }}: {{ f.reason }}{% endfor %}</small>""",
@@ -244,7 +282,7 @@ where_to_buy = {
 <h3><font color="{{ col.get(store, '') }}">●</font> {{ store }} <small>· {{ items|count }} item{{ 's' if items|count != 1 }} · ${{ '%.2f' | format(items | sum(attribute='line')) }}</small></h3>
 <table>
 {% for i in items | sort(attribute='item') -%}
-<tr><td>{% if i.image %}<img src="{{ i.image }}">{% endif %}<a href="{{ i.url }}">{{ i.qty ~ ' × ' if i.qty > 1 }}{{ i.item }}</a> {{ vi.get(i.verdict, '') }}<br><small>{{ i.name }}{% if i.size_note %} · <font color="#e67700">{{ i.size_note }}</font>{% endif %}</small></td><td>${{ '%.2f' | format(i.line) }}</td></tr>
+<tr><td>{% if i.image %}<img src="{{ i.image }}">{% endif %}<a href="{{ i.url }}">{{ i.qty ~ ' × ' if i.qty > 1 }}{{ i.item }}</a> {{ vi.get(i.verdict, '') }}<br><small>{{ i.name }}{% if i.similar %} · <font color="#e67700">similar product</font>{% endif %}{% if i.size_note %} · <font color="#e67700">{{ i.size_note }}</font>{% endif %}</small></td><td>${{ '%.2f' | format(i.line) }}</td></tr>
 {% endfor %}
 </table>
 {% else %}
@@ -262,7 +300,7 @@ comparison = {
 <table>
 <tr><th>Item</th>{% for k,n in stores %}<th>{{ n }}</th>{% endfor %}<th>Gap</th></tr>
 {% for r in rows | sort(attribute='save', reverse=true) -%}
-<tr><td>{{ r.qty ~ ' × ' if r.qty > 1 }}{{ r.item }}</td>{% for k,n in stores %}{% set p = r.prices.get(k) %}<td>{% if p %}{% if r.cheapest == k %}<strong>${{ '%.2f' | format(p.line) }}</strong>{% else %}${{ '%.2f' | format(p.line) }}{% endif %} {{ vi.get(p.verdict, '') }}{% if p.unit %}<br><small>{{ p.unit }}</small>{% endif %}{% if p.size_note %}<br><small><font color="#e67700">{{ p.size_note }}</font></small>{% endif %}{% else %}<small>—</small>{% endif %}</td>{% endfor %}<td>{{ '$%.2f' | format(r.save) if r.save > 0 else '' }}</td></tr>
+<tr><td>{{ r.qty ~ ' × ' if r.qty > 1 }}{{ r.item }}</td>{% for k,n in stores %}{% set p = r.prices.get(k) %}<td>{% if p %}{% if r.cheapest == k %}<strong>${{ '%.2f' | format(p.line) }}</strong>{% else %}${{ '%.2f' | format(p.line) }}{% endif %} {{ vi.get(p.verdict, '') }}{% if p.unit %}<br><small>{{ p.unit }}</small>{% endif %}{% if p.similar %}<br><small><font color="#e67700">similar</font></small>{% endif %}{% if p.size_note %}<br><small><font color="#e67700">{{ p.size_note }}</font></small>{% endif %}{% else %}<small>—</small>{% endif %}</td>{% endfor %}<td>{{ '$%.2f' | format(r.save) if r.save > 0 else '' }}</td></tr>
 {% endfor %}
 </table>
 <small>Cheapest price for each item in green. Where a store doesn't sell the size you asked for, its closest size is shown in orange and compared on price per litre or kilo. Gap is how much you save on that item versus the dearest store.</small>
@@ -352,6 +390,15 @@ view = {
              "content": "<small>Tick an item to stop watching it. Each item shows its cheapest store and price from the last check.</small>"},
         ]},
         {"type": "grid", "cards": [{"type": "heading", "heading": "Where to buy", "icon": "mdi:store-marker-outline"}, where_to_buy]},
+        {"type": "grid", "cards": [
+            {"type": "heading", "heading": "Fix a match", "icon": "mdi:swap-horizontal"},
+            {"type": "entities", "card_mod": {"style": f"ha-card {{ {CARD_BASE} }}"},
+             "entities": [{"entity": "select.grocery_saver_fix_a_match", "name": "Item"}]},
+            fix_note,
+            *[fix_row(n) for n in range(1, 16)],
+            {**pill("mdi:auto-fix", "Back to automatic for this item", "grocery_saver.auto_match"),
+             "visibility": [{"condition": "state", "entity": "select.grocery_saver_fix_a_match", "state_not": "Choose an item…"}]},
+        ]},
         {"type": "grid", "cards": [{"type": "heading", "heading": "Specials check", "icon": "mdi:tag-check-outline"}, specials]},
         {"type": "grid", "cards": [{"type": "heading", "heading": "Price comparison", "icon": "mdi:compare-horizontal"}, comparison]},
     ],

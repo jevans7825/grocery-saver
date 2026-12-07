@@ -91,6 +91,11 @@ class GrocerySaverCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self.watch_result: dict[str, Any] = {}
         self.watch_running = False
         self._watch_listeners: list[Any] = []
+        # "Fix a match"
+        self.list_items: list[ListItem] = []
+        self.fix_item: str | None = None  # raw summary being fixed
+        self.fix_candidates: list[dict[str, Any]] = []
+        self.fix_loading = False
         # Product search (separate from the shopping list pricing)
         self.search_query: str = ""
         self.search_results: list[Product] = []
@@ -284,7 +289,7 @@ class GrocerySaverCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     record_price(self._history, p, today)
                     v = price_verdict(self._history, p, today)
                     entry = {"store": store, "name": p.name, "price": p.price, "was": p.was_price, "unit": p.unit_price,
-                             "size_note": p.size_note, "compare": p.compare_price,
+                             "size_note": p.size_note, "similar": p.similar, "compare": p.compare_price,
                              "special": p.on_special, "url": p.url, "image": p.image, "product_id": p.product_id,
                              **{k: v[k] for k in ("verdict", "usual", "low", "reason") if k in v}}
                     row["prices"][store] = entry
@@ -395,8 +400,70 @@ class GrocerySaverCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._cache[store][key] = {"t": now, "products": [p.as_dict() for p in products]}
         return products
 
+    def fix_options(self) -> list[str]:
+        names = [i.raw for i in self.list_items]
+        names += [w["summary"] for w in self.watch if w["summary"].lower() not in {n.lower() for n in names}]
+        return names
+
+    async def async_fix_select(self, raw: str | None) -> None:
+        """Load the candidate products at every store for one item."""
+        self.fix_item = raw or None
+        self.fix_candidates = []
+        if not raw:
+            self.async_update_listeners()
+            return
+        self.fix_loading = True
+        self.async_update_listeners()
+        try:
+            item = parse_item(raw)
+            for store, pid in self._pins.get(raw.lower(), {}).items():
+                item.pins.setdefault(store, pid)
+            fails = {s: 0 for s in self.stores}
+            found = await asyncio.gather(*(self._products(s, item.query, fails) for s in self.stores))
+            cands: list[dict[str, Any]] = []
+            for store, products in zip(self.stores, found):
+                products = [p for p in (products or []) if p.price]
+                current = pick_product(item, products, store)
+                shown = products[:5]
+                if current and all(p.product_id != current.product_id for p in shown):
+                    shown = [current, *shown[:4]]
+                for p in shown:
+                    cands.append({
+                        "store": store, "product_id": p.product_id, "name": p.name, "price": p.price,
+                        "unit": p.unit_price, "image": p.image, "url": p.url,
+                        "current": bool(current and p.product_id == current.product_id),
+                        "pinned": item.pins.get(store) == p.product_id,
+                    })
+            # current picks first, then by store
+            cands.sort(key=lambda c: (not c["current"], self.stores.index(c["store"])))
+            self.fix_candidates = [{"n": i + 1, **c} for i, c in enumerate(cands[:15])]
+        finally:
+            self.fix_loading = False
+        self.async_update_listeners()
+
+    async def async_fix_pin(self, index: int) -> None:
+        if not self.fix_item or not 0 <= index < len(self.fix_candidates):
+            raise ValueError("Pick an item and a product first")
+        cand = self.fix_candidates[index]
+        self._pin(self.fix_item, cand["store"], cand["product_id"])
+        await self._after_fix()
+
+    async def async_fix_clear(self) -> None:
+        if self.fix_item:
+            self._pins.pop(self.fix_item.lower(), None)
+        await self._after_fix()
+
+    async def _after_fix(self) -> None:
+        self._save()
+        raw = self.fix_item
+        await self.async_refresh()
+        if raw and raw.lower() in {w["summary"].lower() for w in self.watch}:
+            await self.async_price_watch(only=[raw.lower()])
+        await self.async_fix_select(raw)
+
     async def _async_update_data(self) -> dict[str, Any]:
         items = await self._read_list()
+        self.list_items = items
         fails = {s: 0 for s in self.stores}
         matches: dict[str, dict[str, Product | None]] = {}
         for item in items:

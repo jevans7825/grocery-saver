@@ -126,6 +126,20 @@ def test_sizes_and_closest():
     assert row["cheapest"] == "woolworths" and row["prices"]["aldi"]["size_note"] == "2L, not 3L"
     assert row["prices"]["aldi"]["equiv"] == 5.08 and row["save"] == 0.13
 
+def test_loose():
+    item = c.parse_item("Nutella Hazelnut Chocolate Spread 1kg")
+    aldi = [P("aldi","1","Ferrero Nutella 400g",6.69), P("aldi","2","Ferrero Nutella 900g",11.99), P("aldi","3","Mandarins 1kg",3.99)]
+    p = c.pick_product(item, aldi, "aldi")
+    assert p.product_id == "2" and p.similar and p.size_note == "900g, not 1kg" and p.equiv == 13.32, p
+    # brand must be there
+    item = c.parse_item("Moccona Freeze Dried Instant Coffee Classic Medium Roast 200g")
+    assert c.pick_product(item, [P("aldi","4","Alcafe Freeze Dried Instant Coffee 200g",7.99)], "aldi") is None
+    # strict match is not marked similar
+    p = c.pick_product(c.parse_item("full cream milk 2l"), [P("coles","5","Coles Full Cream Milk 2L",3.4)], "coles")
+    assert not p.similar
+    # form words still block
+    assert not c.loose_match("Nutella Spread 1kg", "Nutella Croissants 4 pack")
+
 if __name__ == "__main__":
     for k, f in list(globals().items()):
         if k.startswith("test_"): f(); print("ok", k)
