@@ -186,3 +186,38 @@ async def test_online_search_ranks_words(hass):
     with patch.object(book, "_get_json", fake):
         res = await book.async_search_online("chicken curry")
     assert [r["name"] for r in res] == ["Chicken Curry", "Chicken Pie"]
+
+
+async def test_what_can_i_make(hass):
+    from custom_components.grocery_saver.recipes import RecipeBook
+
+    book = RecipeBook(hass)
+    book.save({"name": "Chicken curry", "ingredients": ["500g chicken thighs", "2 potatoes", "1 onion", "1 tbsp curry powder",
+                                                       "1 tbsp oil", "Salt"]})
+    book.save({"name": "Pancakes", "category": "Breakfast", "ingredients": ["1 cup flour", "1 cup milk", "2 eggs", "Banana"]})
+    book.save({"name": "Beef stew", "ingredients": ["1kg beef", "2 carrots"]})
+
+    async def fake(url):
+        if "filter.php" in url and url.endswith("i=chicken"):
+            return {"meals": [{"idMeal": "9"}]}
+        if "lookup.php" in url:
+            return {"meals": [{"idMeal": "9", "strMeal": "Chicken pie", "strCategory": "Chicken",
+                               "strIngredient1": "chicken", "strMeasure1": "500g", "strIngredient2": "puff pastry",
+                               "strMeasure2": "1 sheet", "strInstructions": "Bake."}]}
+        return {"meals": None}
+
+    with patch.object(book, "_get_json", fake):
+        res = await book.async_what_can_i_make(["Chicken", "potatoes", "onions"], None, True)
+    assert [r["name"] for r in res["saved"]] == ["Chicken curry"]
+    assert res["saved"][0]["missing"] == ["Curry powder"]  # oil is a basic, salt is pantry
+    assert res["online"][0]["name"] == "Chicken pie" and res["online"][0]["missing"] == ["Puff pastry"]
+
+    res = await book.async_what_can_i_make(["banana"], "breakfast", False)
+    assert [r["name"] for r in res["saved"]] == ["Pancakes"] and res["saved"][0]["missing"] == []
+    res = await book.async_what_can_i_make(["banana"], "meal", False)
+    assert res["saved"] == []
+
+    rows = book.shopping_preview(book.get("Chicken curry"), have=["chicken", "onion"])
+    assert [r["include"] for r in rows] == [False, True, False, True, True, False]
+    assert rows[0]["have"] is True
+    await hass.async_block_till_done()

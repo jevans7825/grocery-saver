@@ -481,6 +481,65 @@ def shopping_item(line: str) -> tuple[str, bool]:
     return name, include
 
 
+# ------------------------------------------------------------ what can I make
+
+# Assumed to be in the cupboard when "I have the basics" is on.
+BASICS = {
+    "oil", "olive oil", "vegetable oil", "canola oil", "cooking oil", "extra virgin olive oil", "sugar",
+    "white sugar", "caster sugar", "brown sugar", "flour", "plain flour", "all purpose flour", "self raising flour",
+    "butter", "unsalted butter", "salted butter", "garlic", "garlic clove", "black pepper", "pepper", "salt",
+    "baking powder", "baking soda", "bicarbonate of soda", "vanilla", "vanilla extract", "soy sauce", "honey",
+    "vinegar", "white vinegar", "tomato paste", "stock cube", "chicken stock", "beef stock", "vegetable stock",
+    "cornflour", "cornstarch", "milk", "eggs", "egg", "dried oregano", "dried thyme", "paprika", "cumin",
+    "ground cumin", "cinnamon", "ground cinnamon", "chilli flakes", "mixed herbs", "ketchup", "tomato sauce",
+}
+_SKIP_WORDS = {"fresh", "dried", "ground", "chopped", "large", "small", "medium", "free", "range", "organic",
+               "whole", "raw", "cooked", "frozen", "boneless", "skinless", "of", "and", "the", "a", "x"}
+_CATEGORY_GROUPS = {"meal": {"Lunch", "Dinner"}, "meals": {"Lunch", "Dinner"}, "main": {"Lunch", "Dinner"},
+                    "dessert": {"Dessert", "Baking"}, "sweet": {"Dessert", "Baking"}}
+
+
+def _stem(word: str) -> str:
+    if len(word) > 4 and word.endswith("oes"):
+        return word[:-2]
+    if len(word) > 4 and word.endswith(("ches", "shes", "sses")):
+        return word[:-2]
+    if len(word) > 3 and word.endswith("ies"):
+        return word[:-3] + "y"
+    if len(word) > 3 and word.endswith("s") and not word.endswith("ss"):
+        return word[:-1]
+    return word
+
+
+def _words(text: str) -> set[str]:
+    text = re.sub(r"\b\d+(?:\.\d+)?\s*(?:g|kg|ml|l)\b", " ", text.lower())
+    return {_stem(w) for w in re.findall(r"[a-z]+", text) if w not in _SKIP_WORDS and len(w) > 1}
+
+
+def _have_it(item: str, have_words: list[set[str]]) -> bool:
+    """True when every word of something you have is in the ingredient ("chicken" ⊂ "chicken thigh fillets")."""
+    words = _words(item)
+    return any(h and h <= words for h in have_words)
+
+
+def _drop_qty(item: str) -> str:
+    return re.sub(r"^\d+ x ", "", item)
+
+
+def _is_basic(item: str) -> bool:
+    name = re.sub(r"\s+\d+(?:\.\d+)?(?:g|kg|ml|L)$", "", _drop_qty(item)).lower().strip()
+    return name in BASICS or _stem(name) in BASICS
+
+
+def _category_filter(category: str | None) -> set[str]:
+    c = (category or "").strip().lower()
+    if not c or c in ("any", "all"):
+        return set()
+    if c in _CATEGORY_GROUPS:
+        return _CATEGORY_GROUPS[c]
+    return {c.title()} if c.title() in CATEGORIES else set()
+
+
 # ------------------------------------------------------------------ the book
 
 
@@ -657,14 +716,91 @@ class RecipeBook:
         return recipe
 
     # -- shopping list
-    def shopping_preview(self, recipe: dict[str, Any], servings: int | None = None) -> list[dict[str, Any]]:
+    def shopping_preview(self, recipe: dict[str, Any], servings: int | None = None,
+                         have: list[str] | None = None) -> list[dict[str, Any]]:
         base = recipe.get("servings") or 0
         factor = (servings / base) if servings and base else 1.0
+        have_words = [w for w in (_words(h) for h in have or []) if w]
         rows = []
         for line in recipe.get("ingredients", []):
             if line.endswith(":"):  # section heading like "For the sauce:"
                 continue
             scaled = scale_line(line, factor)
             item, include = shopping_item(scaled)
-            rows.append({"line": scaled, "item": item, "include": include})
+            row = {"line": scaled, "item": item, "include": include}
+            if have_words and _have_it(item, have_words):
+                row["include"] = False
+                row["have"] = True
+            rows.append(row)
         return rows
+
+    # -- what can I make
+    def _match(self, recipe: dict[str, Any], have_words: list[set[str]], basics: bool) -> dict[str, Any] | None:
+        needed, got, missing = 0, [], []
+        for line in recipe.get("ingredients", []):
+            if line.endswith(":"):
+                continue
+            item, include = shopping_item(line)
+            if not include:  # salt, water…
+                continue
+            if basics and _is_basic(item):
+                continue
+            needed += 1
+            (got if _have_it(item, have_words) else missing).append(_drop_qty(item))
+        if not needed or not got:
+            return None
+        return {"have_count": len(got), "need_count": needed, "have": got, "missing": missing}
+
+    async def async_what_can_i_make(self, have: list[str], category: str | None = None, online: bool = True,
+                                    basics: bool = True) -> dict[str, Any]:
+        """Recipes that use what you have, fewest missing ingredients first."""
+        have = [h.strip() for h in have if h and h.strip()]
+        have_words = [w for w in (_words(h) for h in have) if w]
+        if not have_words:
+            raise RecipeError("Tell me at least one ingredient you have")
+        cats = _category_filter(category)
+
+        def keep(recipe: dict[str, Any]) -> bool:
+            return not cats or recipe.get("category") in cats
+
+        saved = []
+        for r in self.recipes.values():
+            if not keep(r):
+                continue
+            m = self._match(r, have_words, basics)
+            if m:
+                saved.append({**{k: r.get(k) for k in ("id", "name", "image", "family", "favourite", "author",
+                                                          "category", "source_name", "prep_minutes", "cook_minutes")},
+                              **m})
+        found: list[dict[str, Any]] = []
+        errors: list[str] = []
+        if online:
+            from urllib.parse import quote
+
+            hits: dict[str, int] = {}
+            for h in have[:8]:
+                try:
+                    data = await self._get_json(f"{MEALDB}/filter.php?i={quote(h.lower().replace(' ', '_'))}")
+                except RecipeError as err:
+                    errors.append(str(err))
+                    continue
+                for meal in (data or {}).get("meals") or []:
+                    oid = f"mealdb:{meal.get('idMeal')}"
+                    hits[oid] = hits.get(oid, 0) + 1
+            saved_online = {r.get("online_id") for r in self.recipes.values()}
+            top = sorted(hits, key=lambda k: -hits[k])[:16]
+            for oid in top:
+                if oid in saved_online:
+                    continue
+                try:
+                    recipe = await self.async_online_recipe(oid)
+                except RecipeError:
+                    continue
+                if not keep(recipe):
+                    continue
+                m = self._match(recipe, have_words, basics)
+                if m:
+                    found.append({**{k: recipe.get(k) for k in ("online_id", "name", "image", "category",
+                                                                   "source_name")}, **m})
+        order = lambda r: (len(r["missing"]), -r["have_count"], r["name"].lower())  # noqa: E731
+        return {"saved": sorted(saved, key=order), "online": sorted(found, key=order)[:12], "errors": errors}
