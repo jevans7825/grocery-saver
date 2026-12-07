@@ -41,7 +41,7 @@ def test_view_and_suggestions():
     bought = {}
     for n in ["Milk", "2 x milk", "Bread"]:
         record_bought(bought, n, "2026-12-07")
-    assert [s["name"] for s in suggestions(bought, set())] == ["milk", "Bread"]
+    assert [s["name"] for s in suggestions(bought, set())] == ["Milk", "Bread"]
     assert [s["name"] for s in suggestions(bought, {"milk"})] == ["Bread"]
 
 

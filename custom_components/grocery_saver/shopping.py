@@ -155,7 +155,7 @@ def plan_add(existing: list[dict[str, Any]], line: str) -> dict[str, Any]:
 
 def record_bought(bought: dict[str, Any], name: str, today: str) -> None:
     """Count a ticked-off item for "buy again" suggestions."""
-    q = parse_item(name).query
+    q = clean_name(parse_item(name).query)
     key = q.lower()
     b = bought.setdefault(key, {"name": q, "count": 0, "last": today})
     b["count"] += 1
