@@ -93,3 +93,19 @@ async def test_cost_and_recent(hass):
         st = hass.states.get("calendar.grocery_saver_meal_plan")
         assert st is not None
         await hass.async_block_till_done(wait_background_tasks=True)
+
+
+async def test_dish_photo(hass, tmp_path):
+    import base64
+
+    import pytest
+
+    from custom_components.grocery_saver.recipes import RecipeError
+
+    hass.config.config_dir = str(tmp_path)
+    jpeg = b"\xff\xd8\xff\xe0" + b"\0" * 2000
+    res = await X.save_dish_photo(hass, "data:image/jpeg;base64," + base64.b64encode(jpeg).decode())
+    assert res["url"].startswith("/grocery_saver_photos/dish-") and res["url"].endswith(".jpg")
+    assert (tmp_path / "grocery_saver_photos" / res["url"].rsplit("/", 1)[1]).read_bytes() == jpeg
+    with pytest.raises(RecipeError):
+        await X.save_dish_photo(hass, base64.b64encode(b"<svg>" + b" " * 2000).decode())

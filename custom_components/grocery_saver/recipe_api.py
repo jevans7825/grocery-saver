@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import inspect
 import logging
 import re
 from pathlib import Path
@@ -64,7 +65,11 @@ async def add_to_shopping_list(hass: HomeAssistant, items: list[str], recipe_nam
     coord = _coordinator(hass)
     if hasattr(coord, "async_add_items"):
         # Newer list: merges duplicates, files into aisles, notes "for <recipe>".
-        result = await coord.async_add_items(items, recipe_name)
+        # Recipes always go on the main list, whichever list the dashboard is showing.
+        if "list_key" in inspect.signature(coord.async_add_items).parameters:
+            result = await coord.async_add_items(items, recipe_name, list_key="main")
+        else:
+            result = await coord.async_add_items(items, recipe_name)
         if isinstance(result, dict):
             def _n(v):
                 return len(v) if isinstance(v, (list, tuple)) else int(v or 0)
@@ -281,6 +286,15 @@ async def ws_scan(hass, connection, msg):
         connection.send_error(msg["id"], "recipe_error", str(err))
 
 
+@websocket_api.websocket_command({vol.Required("type"): "grocery_saver/recipes/photo", vol.Required("image"): str})
+@websocket_api.async_response
+async def ws_photo(hass, connection, msg):
+    try:
+        connection.send_result(msg["id"], await X.save_dish_photo(hass, msg["image"]))
+    except RecipeError as err:
+        connection.send_error(msg["id"], "recipe_error", str(err))
+
+
 # -------------------------------------------------------------- services
 
 
@@ -379,7 +393,10 @@ async def _register_card(hass: HomeAssistant) -> None:
     from homeassistant.components.frontend import add_extra_js_url
     from homeassistant.components.http import StaticPathConfig
 
-    await hass.http.async_register_static_paths([StaticPathConfig(CARD_URL, str(CARD_FILE), False)])
+    photos = Path(hass.config.path(X.PHOTO_DIR))
+    await hass.async_add_executor_job(lambda: photos.mkdir(parents=True, exist_ok=True))
+    await hass.http.async_register_static_paths([StaticPathConfig(CARD_URL, str(CARD_FILE), False),
+                                                 StaticPathConfig(X.PHOTO_URL, str(photos), True)])
     version = await hass.async_add_executor_job(lambda: int(CARD_FILE.stat().st_mtime))
     add_extra_js_url(hass, f"{CARD_URL}?v={version}")
 
@@ -390,7 +407,8 @@ async def async_setup_recipes(hass: HomeAssistant) -> None:
     hass.data[DATA_BOOK] = book
     for cmd in (ws_list, ws_get, ws_save, ws_delete, ws_favourite, ws_search_online, ws_online_recipe,
                 ws_import_url, ws_shopping_preview, ws_add_to_list, ws_what_can_i_make, ws_plan, ws_plan_set,
-                ws_plan_fill, ws_plan_shopping, ws_surprise, ws_cooked, ws_rate, ws_recently_bought, ws_cost, ws_scan):
+                ws_plan_fill, ws_plan_shopping, ws_surprise, ws_cooked, ws_rate, ws_recently_bought, ws_cost, ws_scan,
+                ws_photo):
         websocket_api.async_register_command(hass, cmd)
     _register_services(hass)
     try:

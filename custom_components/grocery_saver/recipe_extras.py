@@ -280,6 +280,36 @@ def parse_scan_reply(text: str) -> dict[str, Any]:
     return recipe
 
 
+PHOTO_URL = "/grocery_saver_photos"
+PHOTO_DIR = "grocery_saver_photos"
+
+
+async def save_dish_photo(hass: HomeAssistant, image_b64: str) -> dict[str, Any]:
+    """Keep a photo of a dish (from the phone camera) and return the link to show it."""
+    if "," in image_b64[:100]:
+        image_b64 = image_b64.split(",", 1)[1]
+    try:
+        raw = base64.b64decode(image_b64, validate=False)
+    except (ValueError, TypeError) as err:
+        raise RecipeError("That file isn't an image") from err
+    if len(raw) < 1000:
+        raise RecipeError("That image is empty")
+    if len(raw) > 8_000_000:
+        raise RecipeError("That photo is too big")
+    if not (raw[:3] == b"\xff\xd8\xff" or raw[:8] == b"\x89PNG\r\n\x1a\n" or raw[8:12] == b"WEBP"):
+        raise RecipeError("That file isn't a JPEG, PNG or WebP photo")
+    ext = "png" if raw[:4] == b"\x89PNG" else "webp" if raw[8:12] == b"WEBP" else "jpg"
+    fname = f"dish-{time.strftime('%Y%m%d-%H%M%S')}-{uuid.uuid4().hex[:8]}.{ext}"
+    folder = Path(hass.config.path(PHOTO_DIR))
+
+    def _write() -> None:
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / fname).write_bytes(raw)
+
+    await hass.async_add_executor_job(_write)
+    return {"url": f"{PHOTO_URL}/{fname}"}
+
+
 def _ai_backend(hass: HomeAssistant) -> tuple[str, str] | None:
     providers = [e for e in hass.config_entries.async_entries("llmvision")
                  if e.title != "LLM Vision Settings" and not e.disabled_by]
@@ -344,5 +374,5 @@ async def scan_photo(hass: HomeAssistant, image_b64: str) -> dict[str, Any]:
     return recipe
 
 
-__all__ = ["MEALS", "plan_range", "plan_set", "plan_fill", "plan_shopping", "plan_events", "surprise", "cooked",
+__all__ = ["MEALS", "save_dish_photo", "PHOTO_URL", "PHOTO_DIR", "plan_range", "plan_set", "plan_fill", "plan_shopping", "plan_events", "surprise", "cooked",
            "rate", "recently_bought", "estimate_cost", "scan_photo", "parse_scan_reply", "_drop_qty"]
