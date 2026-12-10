@@ -229,6 +229,9 @@ fix_note = {
 }
 
 
+FIX_POPUP = {"type": "vertical-stack", "cards": [fix_note, *[fix_row(n) for n in range(1, 16)]]}
+
+
 watch_note = {
     "type": "markdown", "text_only": True,
     "content": """{% set a = states.sensor.grocery_saver_watch_list_deals.attributes if states.sensor.grocery_saver_watch_list_deals else {} %}<small>{% if a.pending %}<ha-icon icon="mdi:timer-sand"></ha-icon> On special, still learning the usual price: {{ a.pending | join(', ') }}<br>{% endif %}{% for f in (a.fake or [])[:5] %}<ha-icon icon="mdi:alert-outline" style="color:#e67700"></ha-icon> {{ f.item }} at {{ {'woolworths':'Woolworths','coles':'Coles','aldi':'Aldi','iga':'IGA'}.get(f.store, f.store) }}: {{ f.reason }}<br>{% endfor %}A deal only counts when the price is below what it usually costs over 90 days, so fake "specials" don't fool you.</small>""",
@@ -260,8 +263,15 @@ def watch_row(n):
         "hold_action": {"action": "perform-action", "perform_action": "grocery_saver.watch_remove", "haptic": "warning",
                         "data": {"item": f"[[[ const r = {r}; return r.uid; ]]]"},
                         "confirmation": {"text": f"[[[ const r = {r}; return 'Stop watching ' + r.item + '?'; ]]]"}},
-        "double_tap_action": {"action": "perform-action", "perform_action": "select.select_option",
-                              "data": {"entity_id": "select.grocery_saver_fix_a_match", "option": f"[[[ const r = {r}; return r.item; ]]]"}},
+        # Double-tap: load that item's products at every store and show them in a pop-up right here.
+        "double_tap_action": {"action": "fire-dom-event", "haptic": "light", "browser_mod": {
+            "service": "browser_mod.sequence", "data": {"sequence": [
+                {"service": "select.select_option",
+                 "data": {"entity_id": "select.grocery_saver_fix_a_match", "option": f"[[[ const r = {r}; return r.summary || r.item; ]]]"}},
+                {"service": "browser_mod.popup", "data": {
+                    "title": f"[[[ const r = {r}; return 'Pick the product: ' + (r.summary || r.item); ]]]",
+                    "size": "normal", "content": FIX_POPUP}},
+            ]}}},
         "custom_fields": {
             "img": f"""[[[ const r = {r};
               return r.image ? '<img src="' + r.image + '" style="width:52px;height:52px;object-fit:contain;background:#fff;border-radius:12px;display:block">'
