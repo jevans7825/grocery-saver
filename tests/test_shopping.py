@@ -20,6 +20,26 @@ def test_categorise():
     assert categorise("unicorn food") == "other"
 
 
+def test_view_at_one_store():
+    items = [{"uid": "1", "summary": "Milk 2L"}, {"uid": "2", "summary": "2 x Bread"}, {"uid": "3", "summary": "Saffron"}]
+    basket = [
+        {"item": "Milk 2L", "cheapest": "aldi", "best_price": 2.0,
+         "prices": {"aldi": {"price": 2.0, "line": 2.0}, "woolworths": {"price": 3.1, "line": 3.1}}},
+        {"item": "Bread", "cheapest": "aldi", "best_price": 4.0,
+         "prices": {"aldi": {"price": 2.0, "line": 4.0}, "woolworths": {"price": 2.1, "line": 4.2}}},
+        {"item": "Saffron", "cheapest": "aldi", "best_price": 9.0, "prices": {"aldi": {"price": 9.0, "line": 9.0}}},
+    ]
+    names = {"aldi": "Aldi", "woolworths": "Woolworths"}
+    paid = {"bread": {"price": 2.5, "store": "Aldi", "date": "2026-12-07"}}
+    rows = {r["name"]: r for r in build_view(items, {}, basket, "store", names, at_store="woolworths", paid=paid)}
+    assert rows["Milk 2L"]["store"] == "Woolworths" and rows["Milk 2L"]["price"] == 3.1
+    assert rows["Milk 2L"]["cheaper"] == {"store": "Aldi", "by": 1.1}
+    assert rows["Bread"]["price"] == 4.2 and rows["Bread"]["cheaper"] is None  # only 10c a loaf
+    assert rows["Bread"]["paid"]["price"] == 2.5
+    assert rows["Saffron"]["not_here"] and rows["Saffron"]["price"] is None
+    assert rows["Saffron"]["group"] == "Not at Woolworths"
+
+
 def test_split_and_merge():
     assert split_items("milk, 2 bread; 500g mince\neggs") == ["Milk", "2 x Bread", "500g mince", "Eggs"]
     existing = [{"uid": "a", "summary": "2 x Milk 2L"}]

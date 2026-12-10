@@ -155,3 +155,19 @@ def test_small_pack_does_not_make_store_look_cheaper():
     assert b["store_totals"] == {"aldi": 4.79, "iga": 5.51}
     assert b["store_shelf_totals"]["iga"] == 1.5 and b["store_adjusted"]["iga"] == 1
     assert b["split_total"] <= min(b["store_totals"].values())
+
+
+def test_buy_advice():
+    from custom_components.grocery_saver.compare import buy_advice
+
+    h = {"name": "Milk 2L", "first": "2026-09-01", "points": [
+        ["2026-09-01", 3.10, None], ["2026-09-15", 2.50, 3.10], ["2026-09-22", 3.10, None],
+        ["2026-10-13", 2.50, 3.10], ["2026-10-20", 3.10, None], ["2026-11-10", 2.50, 3.10], ["2026-11-17", 3.10, None]]}
+    a = buy_advice(h, "woolworths", "2026-11-30")
+    assert a["usual"] == 3.10 and a["low"] == 2.50
+    assert a["drops"] == ["2026-09-15", "2026-10-13", "2026-11-10"] and a["every_days"] == 28
+    assert a["advice"]["kind"] == "wait" and "8 Dec" in a["advice"]["text"]
+    h["points"].append(["2026-12-08", 2.50, 3.10])
+    assert buy_advice(h, "woolworths", "2026-12-09")["advice"]["kind"] == "buy"
+    new = {"name": "Eggs", "first": "2026-12-07", "points": [["2026-12-07", 5.89, None]]}
+    assert buy_advice(new, "aldi", "2026-12-10")["advice"]["kind"] == "learning"

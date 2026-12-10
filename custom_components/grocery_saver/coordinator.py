@@ -249,6 +249,44 @@ class GrocerySaverCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 added += 1
         return added
 
+    def history_items(self) -> list[str]:
+        """Things we can show price history for: the shopping list, then the watch list."""
+        names: list[str] = []
+        seen: set[str] = set()
+        rows = [r["item"] for r in (self.data or {}).get("rows", [])]
+        rows += [r["item"] for r in self.watch_result.get("rows", [])]
+        for n in rows:
+            if n.lower() not in seen:
+                seen.add(n.lower())
+                names.append(n)
+        return names
+
+    def price_history(self, item: str) -> dict[str, Any]:
+        """Each store's price over time for one list or watch item, with when-to-buy advice."""
+        from .compare import buy_advice
+
+        key = parse_item(item).query.lower()
+        ids: dict[str, str] = {}
+        for r in (self.data or {}).get("rows", []):
+            if r["item"].lower() == key:
+                ids.update({s: str(p["id"]) for s, p in r.get("prices", {}).items() if p.get("id")})
+        for r in self.watch_result.get("rows", []):
+            if r["item"].lower() == key:
+                for s, p in r.get("prices", {}).items():
+                    if p.get("product_id"):
+                        ids.setdefault(s, str(p["product_id"]))
+        today = dt_util.now().date().isoformat()
+        stores = []
+        for s in self.stores:
+            h = self._history.get(f"{s}:{ids.get(s)}") if s in ids else None
+            if not h:
+                continue
+            stores.append({"store": STORE_NAMES.get(s, s), "key": s, "name": h.get("name"),
+                           "points": h["points"], **buy_advice(h, s, today)})
+        best = min(stores, key=lambda x: x["now"]) if stores else None
+        return {"item": item, "today": today, "stores": stores,
+                "best": {"store": best["store"], "now": best["now"], "advice": best["advice"]} if best else None}
+
     def watch_view(self) -> list[dict[str, Any]]:
         """Watch list rows for the dashboard: deals first, then by name, not-found last."""
         rows = {r["item"].lower(): r for r in self.watch_result.get("rows", [])}
@@ -672,8 +710,10 @@ class GrocerySaverCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 self.last_ticked = None
             self.list_done = len(done_uids)
             basket = basket if basket is not None else (self.data or {})
-            self.list_rows = shopping.build_view(open_items, self.meta, basket.get("rows"), self.list_order, STORE_NAMES)
-            aisle_rows = (self.list_rows if self.list_order == "aisle" else
+            paid = self.receipts.last_paid() if self.receipts is not None else {}
+            self.list_rows = shopping.build_view(open_items, self.meta, basket.get("rows"), self.list_order, STORE_NAMES,
+                                                 at_store=self.list_store_key, paid=paid)
+            aisle_rows = (self.list_rows if self.list_order == "aisle" and not self.list_store_key else
                           shopping.build_view(open_items, self.meta, basket.get("rows"), "aisle", STORE_NAMES))
             here = [r for r in aisle_rows if not self.shop_at or r["store"] in (self.shop_at, None)]
             last = None  # re-mark group headers after filtering
@@ -835,6 +875,31 @@ class GrocerySaverCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     async def async_set_shop_at(self, store: str) -> None:
         self.shop_at = store if store in STORE_NAMES.values() else ""
         await self.async_update_list_view()
+
+    @property
+    def list_store_key(self) -> str | None:
+        """Store key ("aldi") the list is priced at, or None for the cheapest mix."""
+        return next((k for k, v in STORE_NAMES.items() if v == self.shop_at), None)
+
+    def list_store_summary(self) -> dict[str, Any]:
+        """Your whole list at one store versus splitting it across stores."""
+        key = self.list_store_key
+        d = self.data or {}
+        if not key:
+            return {"at_store": None}
+        rows = self.list_rows
+        here = [r for r in rows if r.get("price") is not None]
+        split = d.get("split_total")
+        at_total = (d.get("store_totals") or {}).get(key)
+        return {
+            "at_store": self.shop_at,
+            "at_total": round(sum(r["price"] for r in here), 2),
+            "at_priced": len(here),
+            "at_missing": [r["name"] for r in rows if r.get("not_here")],
+            "at_cheaper_elsewhere": round(sum(r["cheaper"]["by"] for r in rows if r.get("cheaper")), 2),
+            "at_compare_total": at_total,
+            "split_total": split,
+        }
 
     async def async_set_order(self, order: str) -> None:
         self.list_order = "store" if order == "store" else "aisle"

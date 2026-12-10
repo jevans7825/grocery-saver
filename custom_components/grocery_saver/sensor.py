@@ -276,6 +276,7 @@ class ShoppingListSensor(_ListSensor):
             "estimate": round(sum(priced), 2),
             "priced": len(priced),
             "groups": len({r["group"] for r in rows}),
+            **c.list_store_summary(),
             **_list_attrs(c),
         }
 

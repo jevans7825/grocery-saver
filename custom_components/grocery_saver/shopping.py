@@ -178,12 +178,23 @@ def suggestions(bought: dict[str, Any], on_list: set[str], limit: int = 12) -> l
              "aisle": categorise(b["name"])} for b in rows[:limit]]
 
 
+def _cost(info: dict[str, Any]) -> float:
+    """Per-pack price used to compare stores (size-adjusted when the pack size differs)."""
+    qty_equiv = info.get("equiv")
+    if qty_equiv is not None and info.get("line"):
+        # equiv is for the whole line; scale back to one pack like "price"
+        return qty_equiv * info["price"] / info["line"]
+    return info["price"]
+
+
 def build_view(
     items: list[dict[str, Any]],
     meta: dict[str, dict[str, Any]],
     basket_rows: list[dict[str, Any]] | None,
     order: str = "aisle",
     store_names: dict[str, str] | None = None,
+    at_store: str | None = None,
+    paid: dict[str, dict[str, Any]] | None = None,
 ) -> list[dict[str, Any]]:
     """Rows for the shopping list card, grouped and sorted.
 
@@ -192,6 +203,7 @@ def build_view(
     order: "aisle" or "store" (cheapest store first, then aisle).
     """
     store_names = store_names or {}
+    paid = paid or {}
     by_item = {r["item"].lower(): r for r in (basket_rows or [])}
     rows: list[dict[str, Any]] = []
     for it in items:
@@ -200,22 +212,47 @@ def build_view(
         m = meta.get(key, {})
         aisle = m.get("aisle") or categorise(p.query)
         b = by_item.get(key)
-        store = b.get("cheapest") if b else None
-        info = (b or {}).get("prices", {}).get(store or "", {})
+        cheapest = b.get("cheapest") if b else None
+        prices = (b or {}).get("prices", {})
+        store = cheapest
+        cheaper = None
+        not_here = False
+        if at_store:
+            # Price everything at the one store you're going to; say when it isn't sold there,
+            # or when another store is clearly cheaper for this item.
+            store = at_store if at_store in prices else None
+            not_here = bool(b and prices and store is None)
+            if store and cheapest and cheapest != store:
+                here_cost = _cost(prices[store])
+                best_cost = _cost(prices[cheapest])
+                if here_cost - best_cost >= 0.30:
+                    cheaper = {"store": store_names.get(cheapest, cheapest), "by": round((here_cost - best_cost) * p.qty, 2)}
+        info = prices.get(store or "", {})
         # Use today's quantity even if prices were worked out for an older one.
-        price = round(info["price"] * p.qty, 2) if info.get("price") is not None else (b.get("best_price") if b else None)
+        if info.get("price") is not None:
+            price = round(info["price"] * p.qty, 2)
+        elif at_store or not b:
+            price = None
+        else:
+            price = b.get("best_price")
+        last = paid.get(key)
         rows.append({
             "uid": it["uid"], "summary": it["summary"], "name": p.query, "qty": p.qty,
             "aisle": aisle, "aisle_name": AISLE_LABELS.get(aisle, aisle), "icon": AISLE_ICONS.get(aisle, OTHER[2]),
             "note": m.get("note") or "",
             "store": store_names.get(store, store) if store else None, "price": price,
-            "special": bool(info.get("special")), "verdict": (b or {}).get("verdict"),
+            "special": bool(info.get("special")),
+            "verdict": info.get("verdict") if at_store else (b or {}).get("verdict"),
+            "not_here": not_here, "cheaper": cheaper,
+            "paid": {"price": last["price"], "store": last.get("store"), "date": last.get("date")} if last else None,
         })
     aisle_rank = {k: i for i, k in enumerate(AISLE_KEYS)}
     if order == "store":
+        missing = f"Not at {store_names.get(at_store, at_store)}" if at_store else "Not priced yet"
+
         def group(r):
-            return r["store"] or "Not priced yet"
-        stores_order = sorted({group(r) for r in rows}, key=lambda s: (s == "Not priced yet", s))
+            return r["store"] or missing
+        stores_order = sorted({group(r) for r in rows}, key=lambda s: (s == missing, s))
         rows.sort(key=lambda r: (stores_order.index(group(r)), aisle_rank.get(r["aisle"], 99), r["name"].lower()))
     else:
         def group(r):

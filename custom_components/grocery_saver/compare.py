@@ -328,6 +328,7 @@ def build_basket(
                 "was": p.was_price,
                 "special": p.on_special,
                 "url": p.url,
+                "id": p.product_id,
                 "size_note": p.size_note,
                 "similar": p.similar,
                 "equiv": round(p.equiv * item.qty, 2) if p.equiv is not None else None,
@@ -555,4 +556,67 @@ def price_verdict(history: dict[str, Any], product: Product, today: str) -> dict
         out["reason"] = f"marked special but usually ${usual:.2f}"
     else:
         out["verdict"] = "normal"
+    return out
+
+
+def _fmt_day(iso: str) -> str:
+    from datetime import date
+
+    d = date.fromisoformat(iso)
+    return f"{d.day} {d.strftime('%b')}"
+
+
+def buy_advice(h: dict[str, Any], store: str, today: str) -> dict[str, Any]:
+    """When to buy one product, from its price history.
+
+    h = history entry {"name", "first", "points": [[date, price, was], ...]}.
+    Returns now/usual/low/high, the dates it dropped below its usual price,
+    and advice: {"kind": buy|wait|steady|learning, "text"}.
+    """
+    from datetime import date, timedelta
+
+    pts = h.get("points") or []
+    if not pts:
+        return {"advice": {"kind": "learning", "text": "No prices recorded yet."}}
+    cur, was = pts[-1][1], pts[-1][2]
+    v = price_verdict({f"{store}:x": h}, Product(store, "x", h.get("name", ""), cur, was_price=was,
+                                                        on_special=bool(was)), today)
+    usual = v.get("usual", cur)
+    low = v.get("low", cur)
+    tracked = v.get("tracked_days", 0)
+    drops: list[str] = []
+    prev = None
+    for d, price, _was in pts:
+        below = price < usual - 0.005
+        if below and (prev is None or prev >= usual - 0.005):
+            drops.append(d)
+        prev = price
+    out: dict[str, Any] = {"now": cur, "was": was, "usual": usual, "low": low, "high": v.get("high", cur),
+                           "tracked_days": tracked, "first": h.get("first"), "drops": drops,
+                           "verdict": v.get("verdict")}
+    gap = None
+    if len(drops) >= 2:
+        days = [_days_between(a, b) for a, b in zip(drops, drops[1:])]
+        gap = round(sum(days) / len(days))
+        out["every_days"] = gap
+    if cur < usual - 0.005:
+        text = f"Buy now: ${cur:.2f}, usually ${usual:.2f}"
+        if cur <= low + 0.005:
+            text += " (lowest seen)"
+        out["advice"] = {"kind": "buy", "text": text}
+    elif gap:
+        nxt = (date.fromisoformat(drops[-1]) + timedelta(days=gap)).isoformat()
+        when = "any day now" if nxt <= today else f"around {_fmt_day(nxt)}"
+        out["advice"] = {"kind": "wait",
+                         "text": f"Drops to about ${low:.2f} every {max(1, round(gap / 7))} week{'s' if round(gap / 7) != 1 else ''} "
+                                 f"(last {_fmt_day(drops[-1])}). Next drop likely {when}."}
+        out["next_drop"] = nxt
+    elif drops:
+        out["advice"] = {"kind": "wait", "text": f"Was ${low:.2f} on {_fmt_day(drops[-1])}. Too soon to say how often it drops."}
+    elif tracked < MIN_DAYS_FOR_VERDICT:
+        ready = (date.fromisoformat(h["first"]) + timedelta(days=MIN_DAYS_FOR_VERDICT)).isoformat()
+        out["advice"] = {"kind": "learning",
+                         "text": f"Still learning: tracked since {_fmt_day(h['first'])}. Better advice from {_fmt_day(ready)}."}
+    else:
+        out["advice"] = {"kind": "steady", "text": f"Steady at ${usual:.2f} for {tracked} days. No need to wait."}
     return out

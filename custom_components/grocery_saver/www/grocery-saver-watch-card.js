@@ -82,7 +82,7 @@
     _ensureShell() {
       if (this._built) return;
       this.shadowRoot.innerHTML = `<style>${CSS}</style><div class="wrap">
-        <div class="head"><div class="a"></div><div class="b"></div><div class="c">Tap: add to list · ⋮: pick product or stop watching</div></div>
+        <div class="head"><div class="a"></div><div class="b"></div><div class="c">Tap: add to list · ⋮: price history, pick product or stop watching</div></div>
         <form class="row2 add"><input placeholder="Watch: milk 2L, eggs…" enterkeyhint="done" autocomplete="off"><button class="btn pri" type="submit"><ha-icon icon="mdi:eye-plus-outline"></ha-icon>Watch</button></form>
         <div class="row2"><input class="filter" placeholder="Find in your watch list" autocomplete="off" type="search">
           <button class="btn" data-act="mylist"><ha-icon icon="mdi:playlist-plus"></ha-icon>My list</button>
@@ -163,6 +163,7 @@
       const acts = open ? `<div class="acts">
           <button class="btn" data-a="add2" data-uid="${esc(x.uid)}"><ha-icon icon="mdi:numeric-2-box-outline"></ha-icon>Add 2</button>
           <button class="btn" data-a="pick" data-uid="${esc(x.uid)}"><ha-icon icon="mdi:swap-horizontal"></ha-icon>Pick product</button>
+          <button class="btn" data-a="hist" data-uid="${esc(x.uid)}"><ha-icon icon="mdi:chart-line"></ha-icon>Price history</button>
           <button class="btn" data-a="stop" data-uid="${esc(x.uid)}" style="${confirm ? "background:#c92a2a;border-color:#c92a2a;color:#fff" : ""}"><ha-icon icon="mdi:eye-off-outline"></ha-icon>${confirm ? "Tap again to stop" : "Stop watching"}</button>
         </div>` : "";
       return `<div class="it ${x.saving ? "deal" : ""}" data-uid="${esc(x.uid)}">${img}
@@ -192,6 +193,7 @@
       const a = btn.dataset.a;
       if (a === "more") { this._open = this._open === x.uid ? null : x.uid; this._confirm = null; this._renderList(); }
       else if (a === "add2") { this._open = null; this._renderList(); this._add(x, 2); }
+      else if (a === "hist") { this._open = null; this._navigate("/dashboard-groceries/compare#item=" + encodeURIComponent(x.item)); }
       else if (a === "pick") {
         try { await this._call("select", "select_option", { entity_id: "select.grocery_saver_fix_a_match", option: x.item }); } catch (er) { this._toast(er.message); return; }
         this._navigate("/dashboard-groceries/fix");

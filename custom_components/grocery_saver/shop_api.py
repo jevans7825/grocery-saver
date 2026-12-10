@@ -19,6 +19,8 @@ CARD_URL = "/grocery_saver_static/grocery-saver-shop-card.js"
 CARD_FILE = Path(__file__).parent / "www" / "grocery-saver-shop-card.js"
 WATCH_CARD_URL = "/grocery_saver_static/grocery-saver-watch-card.js"
 WATCH_CARD_FILE = Path(__file__).parent / "www" / "grocery-saver-watch-card.js"
+PRICES_CARD_URL = "/grocery_saver_static/grocery-saver-prices-card.js"
+PRICES_CARD_FILE = Path(__file__).parent / "www" / "grocery-saver-prices-card.js"
 STORES = {"": "", "any": "", "aldi": "Aldi", "woolworths": "Woolworths", "coles": "Coles", "iga": "IGA"}
 
 
@@ -99,8 +101,24 @@ def ws_subscribe(hass, connection, msg) -> None:
     connection.send_result(msg["id"])
 
 
+@websocket_api.websocket_command({vol.Required("type"): "grocery_saver/history/items"})
+@websocket_api.async_response
+async def ws_history_items(hass, connection, msg) -> None:
+    async def _go():
+        return {"items": _coord(hass).history_items()}
+    await _run(connection, msg, _go())
+
+
+@websocket_api.websocket_command({vol.Required("type"): "grocery_saver/history/get", vol.Required("item"): str})
+@websocket_api.async_response
+async def ws_history_get(hass, connection, msg) -> None:
+    async def _go():
+        return _coord(hass).price_history(msg["item"])
+    await _run(connection, msg, _go())
+
+
 def async_setup_shop_commands(hass: HomeAssistant) -> None:
-    for cmd in (ws_view, ws_tick, ws_clear, ws_add, ws_subscribe):
+    for cmd in (ws_view, ws_tick, ws_clear, ws_add, ws_subscribe, ws_history_items, ws_history_get):
         websocket_api.async_register_command(hass, cmd)
 
 
@@ -115,7 +133,7 @@ async def async_register_shop_card(hass: HomeAssistant) -> None:
         from homeassistant.components.frontend import add_extra_js_url
         from homeassistant.components.http import StaticPathConfig
 
-        cards = [(CARD_URL, CARD_FILE), (WATCH_CARD_URL, WATCH_CARD_FILE)]
+        cards = [(CARD_URL, CARD_FILE), (WATCH_CARD_URL, WATCH_CARD_FILE), (PRICES_CARD_URL, PRICES_CARD_FILE)]
         await hass.http.async_register_static_paths(
             [StaticPathConfig(url, str(path), False) for url, path in cards]
         )

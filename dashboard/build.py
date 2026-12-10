@@ -383,13 +383,17 @@ def list_row(n):
             "name": f"[[[ const r = {r}; return r.name || ''; ]]]",
             "sub": f"""[[[ const r = {r}; const bits = [];
               if (r.note) bits.push(r.note);
+              const at = states['{L}'].attributes.at_store;
               if (r.price != null) {{
                 const c = ({COLOURS_JS})[r.store] || 'inherit';
                 let t = '<span style="color:' + c + ';font-weight:600">' + r.store + '</span> $' + Number(r.price).toFixed(2);
                 if (r.verdict === 'great') t += ' <ha-icon icon="mdi:fire" style="--mdc-icon-size:13px;color:#e8590c"></ha-icon>';
                 else if (r.special) t += ' <ha-icon icon="mdi:tag" style="--mdc-icon-size:13px;color:#2f9e44"></ha-icon>';
                 bits.push(t);
-              }} else if (r.name) bits.push('checking prices…');
+                if (r.cheaper) bits.push('<span style="color:#e67700">$' + Number(r.cheaper.by).toFixed(2) + ' less at ' + r.cheaper.store + '</span>');
+              }} else if (r.not_here) bits.push('<span style="color:#e67700">Not sold at ' + at + '</span>');
+              else if (r.name) bits.push('checking prices…');
+              if (r.paid) bits.push('paid $' + Number(r.paid.price).toFixed(2) + (r.paid.store ? ' at ' + r.paid.store.split(' ')[0] : ''));
               return bits.join(' · '); ]]]""",
             "minus": mini_button("[[[ const r = " + r + "; return r.qty > 1 ? 'mdi:minus' : 'mdi:trash-can-outline'; ]]]",
                                  "grocery_saver.set_quantity", {"item": uid, "change": -1}),
@@ -417,14 +421,39 @@ def list_row(n):
     }
 
 
+def store_chip(label, option, colour):
+    return {
+        "type": "custom:button-card", "entity": "select.grocery_saver_shopping_at", "name": label,
+        "show_icon": False, "show_state": False,
+        "tap_action": {"action": "perform-action", "perform_action": "select.select_option", "haptic": "light",
+                       "data": {"entity_id": "select.grocery_saver_shopping_at", "option": option}},
+        "styles": {"card": [{"padding": "12px 4px"}, {"border-radius": "999px"}, {"box-shadow": "none"},
+                            {"border": f"[[[ return entity.state === '{option}' ? '2px solid {colour}' : '1px solid var(--divider-color)'; ]]]"},
+                            {"background": f"[[[ return entity.state === '{option}' ? '{colour}' : 'none'; ]]]"},
+                            {"color": f"[[[ return entity.state === '{option}' ? 'white' : 'var(--primary-text-color)'; ]]]"}],
+                   "name": [{"font-size": "15px"}, {"font-weight": "600"}]},
+    }
+
+
 list_summary = {
     "type": "custom:button-card", "entity": L,
     "show_icon": False, "show_name": False, "show_state": False,
     "tap_action": {"action": "none"},
     "custom_fields": {
         "count": f"""[[[ const n = Number(entity.state || 0); return n ? n + (n === 1 ? ' thing' : ' things') + ' to buy' : 'All done!'; ]]]""",
-        "est": f"""[[[ const a = entity.attributes; return a.priced ? 'about $' + Number(a.estimate || 0).toFixed(2) + (a.priced < Number(entity.state) ? ' so far' : '') : ''; ]]]""",
-        "tip": "Tap an item to tick it off · hold to edit or move aisle",
+        "est": f"""[[[ const a = entity.attributes; if (!a.priced) return '';
+          return (a.at_store ? 'at ' + a.at_store + ' $' : 'about $') + Number(a.estimate || 0).toFixed(2) + (a.priced < Number(entity.state) && !a.at_store ? ' so far' : ''); ]]]""",
+        "tip": f"""[[[ const a = entity.attributes;
+          if (!a.at_store) {{
+            const sp = states['{S}cheapest_split_total'];
+            const cb = sp && !isNaN(Number(sp.state)) ? 'Cheapest basket $' + Number(sp.state).toFixed(2) + ' (sizes matched) · ' : '';
+            return cb + 'Tap an item to tick it off · hold to edit';
+          }}
+          const bits = [];
+          if ((a.at_missing || []).length) bits.push('<b>' + a.at_missing.length + ' not sold at ' + a.at_store + '</b>: ' + a.at_missing.join(', '));
+          if (a.at_cheaper_elsewhere > 0) bits.push('Splitting would save $' + Number(a.at_cheaper_elsewhere).toFixed(2) + ' (items marked in orange)');
+          else bits.push('Nothing on your list is much cheaper elsewhere');
+          return bits.join('<br>'); ]]]""",
     },
     "styles": {
         "card": [{"padding": "14px 16px"}, {"border-radius": "18px"}, {"border": "none"}, {"box-shadow": "none"},
@@ -433,10 +462,19 @@ list_summary = {
         "custom_fields": {
             "count": [{"font-size": "20px"}, {"font-weight": "700"}, {"justify-self": "start"}],
             "est": [{"font-size": "14px"}, {"font-weight": "600"}, {"color": "var(--success-color, #2f9e44)"}, {"align-self": "center"}],
-            "tip": [{"font-size": "12px"}, {"color": "var(--secondary-text-color)"}, {"justify-self": "start"}],
+            "tip": [{"font-size": "12px"}, {"color": "var(--secondary-text-color)"}, {"justify-self": "start"}, {"white-space": "normal"}, {"line-height": "1.45"}],
         },
     },
 }
+
+# Price the whole list at one store (or the cheapest mix). Shares select.grocery_saver_shopping_at.
+price_at_chips = {"type": "grid", "columns": 5, "square": False, "cards": [
+    {**c, "styles": {**c["styles"], "card": [{"padding": "9px 2px"}] + c["styles"]["card"][1:],
+                     "name": [{"font-size": "12.5px"}, {"font-weight": "600"}]}}
+    for c in [store_chip("Cheapest", "Any store", "#198754"), store_chip("Aldi", "Aldi", "#1d4fa3"),
+              store_chip("Woolies", "Woolworths", "#178841"), store_chip("Coles", "Coles", "#e01a22"),
+              store_chip("IGA", "IGA", "#e8590c")]
+]}
 
 
 LISTS_JS = "const ls = (entity.attributes.lists || []); const shared = ls.filter(x => !x.owner); const mine = ls.find(x => x.owner && x.owner === user.id);"
@@ -695,7 +733,7 @@ see_all_results = {
 
 status_note = {
     "type": "markdown", "text_only": True,
-    "content": """{% set ns = namespace(bad=[]) %}{% for k in ['woolworths','coles','aldi','iga'] %}{% set e = 'sensor.grocery_saver_' ~ k ~ '_total' %}{% if state_attr(e,'working') == false %}{% set ns.bad = ns.bad + [state_attr(e,'store')] %}{% endif %}{% endfor %}<small>{% if ns.bad %}<ha-icon icon="mdi:alert-circle-outline"></ha-icon> {{ ns.bad | join(', ') }} not reachable right now; showing last known prices. {% endif %}Online prices for each store's default location. Checked {{ relative_time(states.sensor.grocery_saver_cheapest_split_total.last_updated) }} ago.</small>""",
+    "content": """{% set ns = namespace(bad=[]) %}{% for k in ['woolworths','coles','aldi','iga'] %}{% set e = 'sensor.grocery_saver_' ~ k ~ '_total' %}{% set pu = state_attr(e,'paused_until') %}{% if pu %}{% set ns.bad = ns.bad + [state_attr(e,'store') ~ ' paused until ' ~ (as_local(as_datetime(pu)).strftime('%-I:%M %p') | lower)] %}{% elif state_attr(e,'working') == false %}{% set ns.bad = ns.bad + [state_attr(e,'store') ~ ' not answering'] %}{% endif %}{% endfor %}{% if ns.bad %}<ha-alert alert-type="warning">{{ ns.bad | join(' · ') }}. Using their last known prices; they're tried again after that. The store's website blocked too many price checks, so the app backs off rather than push through.</ha-alert>{% endif %}<small>Online prices for each store's default location. Checked {{ relative_time(states.sensor.grocery_saver_cheapest_split_total.last_updated) }} ago.</small>""",
 }
 
 _unused_refresh_chip = {
@@ -723,6 +761,8 @@ view = {
         {"type": "grid", "cards": [
             {"type": "heading", "heading": "Shopping list", "icon": "mdi:format-list-checks"},
             list_chips,
+            {"type": "heading", "heading": "Price my list at", "heading_style": "subtitle", "icon": "mdi:store-search-outline"},
+            price_at_chips,
             list_summary,
             {"type": "entities", "card_mod": {"style": f"ha-card {{ {CARD_BASE} }}"},
              "entities": [{"entity": "text.grocery_saver_add_to_list", "name": "Add items (e.g. milk, 2 bread, eggs)", "icon": "mdi:playlist-plus"}]},
@@ -756,8 +796,10 @@ watch_view = {
 }
 
 compare_view = {
-    "title": "Compare", "path": "compare", "type": "sections", "max_columns": 2,
+    "title": "Compare", "path": "compare", "type": "sections", "max_columns": 3,
     "sections": [
+        {"type": "grid", "cards": [{"type": "heading", "heading": "Price history and when to buy", "icon": "mdi:chart-line"},
+                                   {"type": "custom:grocery-saver-prices-card"}]},
         {"type": "grid", "cards": [{"type": "heading", "heading": "Price comparison", "icon": "mdi:compare-horizontal"}, comparison]},
         {"type": "grid", "cards": [{"type": "heading", "heading": "Specials check", "icon": "mdi:tag-check-outline"}, specials]},
         {"type": "grid", "cards": [
@@ -831,20 +873,6 @@ def shop_row(n):
                 "sub": [{"font-size": "14px"}, {"color": "var(--secondary-text-color)"}, {"justify-self": "start"}, {"white-space": "normal"}, {"text-align": "left"}],
             },
         },
-    }
-
-
-def store_chip(label, option, colour):
-    return {
-        "type": "custom:button-card", "entity": "select.grocery_saver_shopping_at", "name": label,
-        "show_icon": False, "show_state": False,
-        "tap_action": {"action": "perform-action", "perform_action": "select.select_option", "haptic": "light",
-                       "data": {"entity_id": "select.grocery_saver_shopping_at", "option": option}},
-        "styles": {"card": [{"padding": "12px 4px"}, {"border-radius": "999px"}, {"box-shadow": "none"},
-                            {"border": f"[[[ return entity.state === '{option}' ? '2px solid {colour}' : '1px solid var(--divider-color)'; ]]]"},
-                            {"background": f"[[[ return entity.state === '{option}' ? '{colour}' : 'none'; ]]]"},
-                            {"color": f"[[[ return entity.state === '{option}' ? 'white' : 'var(--primary-text-color)'; ]]]"}],
-                   "name": [{"font-size": "15px"}, {"font-weight": "600"}]},
     }
 
 

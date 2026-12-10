@@ -59,3 +59,27 @@ async def test_shop_card_lists(hass, hass_ws_client, hass_admin_user):
         # "mine" makes and shows the logged-in user's own list
         v = (await call(11, type="grocery_saver/shop/view", list="mine"))["result"]
         assert v["list"]["owner"] == hass_admin_user.id
+
+
+async def test_price_history_and_one_store(hass, hass_ws_client):
+    with patch("custom_components.grocery_saver.stores.StoreClient.search", fake_search):
+        await _setup(hass)
+        gs = "grocery_saver"
+        await hass.services.async_call(gs, "add_items", {"items": "milk 2L, bread"}, blocking=True, return_response=True)
+        await hass.services.async_call(gs, "refresh", {}, blocking=True)
+        await hass.async_block_till_done(wait_background_tasks=True)
+        ws = await hass_ws_client(hass)
+        await ws.send_json({"id": 1, "type": "grocery_saver/history/items"})
+        items = (await ws.receive_json())["result"]["items"]
+        assert "Milk 2L" in items
+        await ws.send_json({"id": 2, "type": "grocery_saver/history/get", "item": "Milk 2L"})
+        h = (await ws.receive_json())["result"]
+        assert h["stores"] and h["best"]["advice"]["kind"] == "learning"
+        assert all(s["points"] for s in h["stores"])
+
+        await hass.services.async_call("select", "select_option", {"entity_id": "select.grocery_saver_shopping_at",
+                                                                   "option": "Aldi"}, blocking=True)
+        await hass.async_block_till_done()
+        a = hass.states.get("sensor.grocery_saver_shopping_list").attributes
+        assert a["at_store"] == "Aldi"
+        assert all(r["store"] in ("Aldi", None) for r in a["rows"])
