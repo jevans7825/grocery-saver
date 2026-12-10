@@ -5,6 +5,7 @@ from __future__ import annotations
 import inspect
 import logging
 import re
+from datetime import timedelta
 from pathlib import Path
 from typing import Any
 
@@ -200,7 +201,28 @@ def _coord_or_none(hass: HomeAssistant):
                                   vol.Required("start"): str, vol.Optional("days", default=7): vol.All(int, vol.Range(1, 35))})
 @callback
 def ws_plan(hass, connection, msg):
-    _ws(hass, connection, msg, lambda: {"days": X.plan_range(get_book(hass), msg["start"], msg["days"])})
+    def _do():
+        book = get_book(hass)
+        coord = _coord_or_none(hass)
+        return {"days": X.plan_range(book, msg["start"], msg["days"]), "budget": book.budget,
+                "grocery_budget": getattr(coord, "weekly_budget", 0) or 0}
+    _ws(hass, connection, msg, _do)
+
+
+@websocket_api.websocket_command({vol.Required("type"): "grocery_saver/recipes/plan_budget",
+                                  vol.Required("start"): str, vol.Required("budget"): vol.Coerce(float),
+                                  vol.Required("people"): vol.All(vol.Coerce(int), vol.Range(1, 20)),
+                                  vol.Optional("days", default=7): vol.All(int, vol.Range(1, 14)),
+                                  vol.Optional("meals", default="dinner"): vol.In(list(X.BUDGET_MEALS)),
+                                  vol.Optional("keep", default=True): bool})
+@websocket_api.async_response
+async def ws_plan_budget(hass, connection, msg):
+    try:
+        res = await X.plan_budget(get_book(hass), _coord_or_none(hass), msg["start"], msg["budget"], msg["people"],
+                                  msg["days"], msg["meals"], msg["keep"])
+        connection.send_result(msg["id"], res)
+    except RecipeError as err:
+        connection.send_error(msg["id"], "recipe_error", str(err))
 
 
 @websocket_api.websocket_command({vol.Required("type"): "grocery_saver/recipes/plan_set",
@@ -394,6 +416,25 @@ def _register_services(hass: HomeAssistant) -> None:
         items = [r["item"] for r in rows if r["include"]]
         return {**await add_to_shopping_list(hass, items, "Meal plan"), "items": items}
 
+    async def _plan_budget(call: ServiceCall) -> ServiceResponse:
+        from homeassistant.util import dt as dt_util
+
+        today = dt_util.now().date()
+        start = call.data.get("start") or (today - timedelta(days=today.weekday())).isoformat()
+        try:
+            return await X.plan_budget(book, _coord_or_none(hass), str(start), call.data["budget"], call.data["people"],
+                                       7, call.data["meals"], call.data["keep"])
+        except RecipeError as err:
+            raise ServiceValidationError(str(err)) from err
+
+    hass.services.async_register(
+        DOMAIN, "meal_plan_budget", _plan_budget,
+        schema=vol.Schema({vol.Required("budget"): vol.All(vol.Coerce(float), vol.Range(min=1)),
+                           vol.Required("people"): vol.All(vol.Coerce(int), vol.Range(min=1, max=20)),
+                           vol.Optional("start"): cv.string,
+                           vol.Optional("meals", default="dinner"): vol.In(list(X.BUDGET_MEALS)),
+                           vol.Optional("keep", default=True): cv.boolean}),
+        supports_response=SupportsResponse.OPTIONAL)
     hass.services.async_register(
         DOMAIN, "meal_plan_to_shopping_list", _plan_to_list,
         schema=vol.Schema({vol.Optional("start"): cv.string,
@@ -443,7 +484,7 @@ async def async_setup_recipes(hass: HomeAssistant) -> None:
     await book.async_load()
     hass.data[DATA_BOOK] = book
     for cmd in (ws_list, ws_get, ws_save, ws_delete, ws_favourite, ws_search_online, ws_online_recipe,
-                ws_import_url, ws_shopping_preview, ws_add_to_list, ws_what_can_i_make, ws_plan, ws_plan_set, ws_takeaway, ws_takeaway_save, ws_takeaway_delete,
+                ws_import_url, ws_shopping_preview, ws_add_to_list, ws_what_can_i_make, ws_plan, ws_plan_budget, ws_plan_set, ws_takeaway, ws_takeaway_save, ws_takeaway_delete,
                 ws_plan_fill, ws_plan_shopping, ws_surprise, ws_cooked, ws_rate, ws_recently_bought, ws_cost, ws_scan,
                 ws_photo, ws_parse_text):
         websocket_api.async_register_command(hass, cmd)

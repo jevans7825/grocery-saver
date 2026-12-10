@@ -148,8 +148,9 @@ def plan_range(book: RecipeBook, start: str, days: int = 7) -> list[dict[str, An
             if entry.get("takeaway"):
                 meals[meal] = _takeaway_entry(book, entry)
             elif r:
+                serves = entry.get("servings") or r.get("servings")
                 meals[meal] = {"recipe_id": r["id"], "name": r["name"], "image": r.get("image"),
-                               "category": r.get("category"), "servings": entry.get("servings") or r.get("servings")}
+                               "category": r.get("category"), "servings": serves, "cost": _known_cost(r, serves)}
             elif entry.get("note"):
                 meals[meal] = {"note": entry["note"]}
         out.append({"date": d, "meals": meals})
@@ -230,6 +231,170 @@ def plan_fill(book: RecipeBook, start: str, days: int = 7, meal: str = "Dinner",
     if filled:
         book._save()
     return filled
+
+
+# ------------------------------------------------------------------ plan to a budget
+
+BUDGET_MEALS = {"dinner": ["Dinner"], "lunch_dinner": ["Lunch", "Dinner"], "all": list(MEALS)}
+COST_FRESH_SECONDS = 12 * 3600
+
+
+def _meal_cats(meal: str) -> set[str]:
+    return {"Lunch", "Dinner"} if meal in ("Lunch", "Dinner") else {meal}
+
+
+def _known_cost(recipe: dict[str, Any], servings: int | None) -> float | None:
+    """The recipe's last worked-out cost, if it was for this many serves."""
+    c = recipe.get("cost") or {}
+    if c.get("total") is None or not c.get("priced"):
+        return None
+    if servings and c.get("servings") and int(c["servings"]) != int(servings):
+        return None
+    return round(float(c["total"]), 2)
+
+
+def _cheapest_rest(costs: dict[str, float], unused: set[str], skip: str, n: int) -> float:
+    """The least the other `n` open meals could cost (repeats allowed once new recipes run out)."""
+    if n <= 0:
+        return 0.0
+    vals = sorted(costs[i] for i in unused if i != skip)[:n]
+    floor = min(costs.values())
+    return sum(vals) + floor * (n - len(vals))
+
+
+async def plan_budget(book: RecipeBook, coordinator, start: str, budget: float, people: int, days: int = 7,
+                      meals: str = "dinner", keep: bool = True, rng: random.Random | None = None,
+                      cost_fn=None, max_candidates: int = 40) -> dict[str, Any]:
+    """Fill the week's meals for `people` so the groceries for them come in under `budget`.
+
+    Takeaway nights and notes are left alone. With keep=True meals already planned stay and their cost
+    counts towards the budget; otherwise they are replaced too. Costs are whole packs at the cheapest store
+    (same as "Cost to make"), so shared things like oil are counted for each recipe and the real shop is
+    usually a bit less.
+    """
+    rng = rng or random.Random()
+    budget = round(float(budget), 2)
+    people = int(people)
+    if budget <= 0:
+        raise RecipeError("Give a weekly budget above $0")
+    if not 1 <= people <= 20:
+        raise RecipeError("People must be between 1 and 20")
+    meal_list = BUDGET_MEALS.get(meals, BUDGET_MEALS["dinner"])
+    first = date.fromisoformat(_day(start))
+    today = dt_util.now().date()
+
+    run_cache: dict[tuple[str, int], dict[str, Any] | None] = {}
+    sem = asyncio.Semaphore(4)
+
+    async def _price(recipe: dict[str, Any], serves: int) -> dict[str, Any] | None:
+        known = recipe.get("cost") or {}
+        if (_known_cost(recipe, serves) is not None and int(known.get("servings") or 0) == serves
+                and time.time() - float(known.get("at") or 0) < COST_FRESH_SECONDS):
+            return {"total": known["total"], "unpriced": int(known.get("count") or 0) - int(known.get("priced") or 0)}
+        if cost_fn is not None:
+            return await cost_fn(recipe, serves)
+        async with sem:
+            try:
+                res = await estimate_cost(book, coordinator, recipe, serves)
+            except RecipeError:
+                raise
+            except Exception as err:  # noqa: BLE001 - a store being down shouldn't stop the plan
+                _LOGGER.debug("Pricing %s failed: %s", recipe.get("name"), err)
+                return None
+        if not res.get("priced"):
+            return None
+        return {"total": res["total"], "unpriced": len(res.get("unpriced") or [])}
+
+    async def cost_of(recipe: dict[str, Any], serves: int) -> dict[str, Any] | None:
+        key = (recipe["id"], serves)
+        if key not in run_cache:
+            run_cache[key] = await _price(recipe, serves)
+        return run_cache[key]
+
+    # Which slots are open, which stay.
+    open_slots: list[tuple[str, str]] = []
+    kept: list[dict[str, Any]] = []
+    skipped = 0
+    for i in range(days):
+        d = (first + timedelta(days=i)).isoformat()
+        for meal in meal_list:
+            entry = (book.plan.get(d) or {}).get(meal)
+            if entry and (entry.get("takeaway") or entry.get("note")):
+                skipped += 1
+            elif entry and keep and entry.get("recipe_id") in book.recipes:
+                kept.append({"date": d, "meal": meal, "recipe": book.recipes[entry["recipe_id"]],
+                             "servings": entry.get("servings") or people})
+            else:
+                open_slots.append((d, meal))
+
+    kept_rows = []
+    for k in kept:
+        c = await cost_of(k["recipe"], int(k["servings"]))
+        kept_rows.append({"date": k["date"], "meal": k["meal"], "recipe_id": k["recipe"]["id"], "name": k["recipe"]["name"],
+                          "cost": c["total"] if c else None, "kept": True})
+    kept_total = round(sum(r["cost"] or 0 for r in kept_rows), 2)
+
+    # Price the recipes that could go in the open slots (a weighted sample if there are lots).
+    cats: set[str] = set()
+    for _, meal in open_slots:
+        cats |= _meal_cats(meal)
+    pool = [r for r in book.recipes.values() if r.get("category") in cats]
+    if open_slots and not pool:
+        raise RecipeError("No saved recipes for those meals yet. Save a few dinners first.")
+    if len(pool) > max_candidates:
+        # Recipes already priced for this many people go first (no lookups), then a weighted sample.
+        ready = [r for r in pool if _known_cost(r, people) is not None][:max_candidates]
+        rest = [r for r in pool if r not in ready]
+        weights = [_score(r, today) for r in rest]
+        sample: list[dict[str, Any]] = []
+        while rest and len(ready) + len(sample) < max_candidates:
+            pick = rng.choices(range(len(rest)), weights=weights, k=1)[0]
+            sample.append(rest.pop(pick))
+            weights.pop(pick)
+        pool = ready + sample
+    priced = await asyncio.gather(*(cost_of(r, people) for r in pool))
+    costs = {r["id"]: float(c["total"]) for r, c in zip(pool, priced) if c}
+    unpriced_items = {r["id"]: c["unpriced"] for r, c in zip(pool, priced) if c}
+    if open_slots and not costs:
+        raise RecipeError("Couldn't get prices for any recipes right now. Try again in a little while.")
+
+    # Pick: each meal must leave enough for the cheapest possible rest of the week.
+    remaining = budget - kept_total
+    used = {k["recipe"]["id"] for k in kept}
+    unused = set(costs) - used
+    chosen: list[dict[str, Any]] = []
+    for n, (d, meal) in enumerate(open_slots):
+        left_after = len(open_slots) - n - 1
+        ok_cat = [i for i in costs if book.recipes[i].get("category") in _meal_cats(meal)]
+        if not ok_cat:
+            continue
+        fresh = [i for i in ok_cat if i in unused]
+        prev = chosen[-1]["recipe_id"] if chosen else None
+        choices = fresh or [i for i in ok_cat if i != prev] or ok_cat
+        fits = [i for i in choices if costs[i] + _cheapest_rest(costs, unused, i, left_after) <= remaining + 0.005]
+        if fits:
+            pick = rng.choices(fits, weights=[_score(book.recipes[i], today) for i in fits], k=1)[0]
+        else:
+            pick = min(choices, key=lambda i: costs[i])
+        unused.discard(pick)
+        remaining -= costs[pick]
+        r = book.recipes[pick]
+        chosen.append({"date": d, "meal": meal, "recipe_id": pick, "name": r["name"], "cost": round(costs[pick], 2),
+                       "unpriced": unpriced_items.get(pick, 0)})
+
+    for c in chosen:
+        book.plan.setdefault(c["date"], {})[c["meal"]] = {"recipe_id": c["recipe_id"], "servings": people,
+                                                          "budget": True}
+    total = round(kept_total + sum(c["cost"] for c in chosen), 2)
+    result = {
+        "start": first.isoformat(), "budget": budget, "people": people, "meals": meals, "keep": keep,
+        "total": total, "left": round(budget - total, 2), "over": total > budget + 0.005,
+        "picked": chosen, "kept": kept_rows, "skipped": skipped, "open": len(open_slots),
+        "unpriced": sum(c["unpriced"] for c in chosen), "at": time.time(),
+    }
+    book.budget = {k: result[k] for k in ("start", "budget", "people", "meals", "keep", "total", "left", "over", "at")}
+    book._save()
+    return result
 
 
 def plan_shopping(book: RecipeBook, start: str, days: int = 7) -> list[dict[str, Any]]:
@@ -569,5 +734,5 @@ async def scan_photo(hass: HomeAssistant, image_b64: str) -> dict[str, Any]:
     return recipe
 
 
-__all__ = ["MEALS", "parse_pasted_text", "save_dish_photo", "PHOTO_URL", "PHOTO_DIR", "plan_range", "plan_set", "plan_fill", "plan_shopping", "plan_events", "surprise", "cooked",
+__all__ = ["MEALS", "parse_pasted_text", "save_dish_photo", "PHOTO_URL", "PHOTO_DIR", "plan_range", "plan_set", "plan_fill", "plan_budget", "BUDGET_MEALS", "plan_shopping", "plan_events", "surprise", "cooked",
            "rate", "recently_bought", "estimate_cost", "scan_photo", "parse_scan_reply", "_drop_qty"]

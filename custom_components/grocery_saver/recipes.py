@@ -586,11 +586,14 @@ class RecipeBook:
         self.plan: dict[str, dict[str, dict[str, Any]]] = {}
         # Takeaway places the family picks from in the plan (None = not set up yet, use the starter list).
         self.takeaway: list[dict[str, Any]] | None = None
+        # Last "plan to a budget" settings and result: {"budget", "people", "meals", "keep", "start", "total", ...}
+        self.budget: dict[str, Any] = {}
 
     async def async_load(self) -> None:
         data = await self._store.async_load() or {}
         self.plan = data.get("plan", {})
         self.takeaway = data.get("takeaway")
+        self.budget = data.get("budget") or {}
         self.recipes = {r["id"]: r for r in data.get("recipes", []) if r.get("id")}
         missing = [r for r in self.recipes.values() if r.get("category") not in CATEGORIES]
         for r in missing:  # saved before categories existed
@@ -600,7 +603,7 @@ class RecipeBook:
 
     def _save(self) -> None:
         self._store.async_delay_save(lambda: {"recipes": list(self.recipes.values()), "plan": self.plan,
-                                                 "takeaway": self.takeaway}, 5)
+                                                 "takeaway": self.takeaway, "budget": self.budget}, 5)
         for cb in list(self._listeners):
             cb()
 

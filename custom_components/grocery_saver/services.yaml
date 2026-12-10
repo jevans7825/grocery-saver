@@ -242,6 +242,40 @@ what_can_i_make:
       default: true
       selector:
         boolean:
+meal_plan_budget:
+  fields:
+    budget:
+      required: true
+      example: 150
+      selector:
+        number:
+          min: 1
+          max: 2000
+          unit_of_measurement: "$"
+          mode: box
+    people:
+      required: true
+      example: 4
+      selector:
+        number:
+          min: 1
+          max: 20
+    start:
+      example: "2026-12-14"
+      selector:
+        date:
+    meals:
+      default: dinner
+      selector:
+        select:
+          options:
+            - dinner
+            - lunch_dinner
+            - all
+    keep:
+      default: true
+      selector:
+        boolean:
 meal_plan_to_shopping_list:
   fields:
     start:
