@@ -15,6 +15,12 @@
   const money = (n) => (n == null ? "" : `$${Number(n).toFixed(2)}`);
   const stars = (n, attr) => [1, 2, 3, 4, 5].map((i) => `<span class="star ${i <= (n || 0) ? "on" : ""}" ${attr ? `${attr}="${i}"` : ""}>★</span>`).join("");
   const MEALS = [["Breakfast", "🥞"], ["Lunch", "🥪"], ["Dinner", "🍲"]];
+  const q = encodeURIComponent;
+  const ORDER_APPS = [
+    ["Uber Eats", (n) => `https://www.ubereats.com/au/search?q=${q(n)}`],
+    ["Menulog", () => "https://www.menulog.com.au/area/2200-bankstown"],
+    ["DoorDash", (n) => `https://www.doordash.com/search/store/${q(n)}/`],
+  ];
   // "bake for 40 minutes", "simmer 1-2 hours", "rest 10 mins"
   const timersIn = (text) => {
     const out = [];
@@ -124,6 +130,15 @@
   .slot .thumb { flex:0 0 40px; height:40px; border-radius:8px; background: var(--divider-color) center/cover; display:flex; align-items:center; justify-content:center; }
   .slot .sname { font-size:13px; line-height:1.2; flex:1; padding-right:16px; }
   .slot .x { position:absolute; top:2px; right:2px; border:0; background:none; cursor:pointer; color: var(--secondary-text-color); font-size:12px; }
+  .slot.takeaway { background: linear-gradient(135deg, rgba(232,116,59,.22), var(--card-background-color) 70%); }
+  .slot.takeaway .thumb { font-size:24px; background: rgba(232,116,59,.18); }
+  .slot .tag { font-size:11px; color: var(--gs-accent); font-weight:700; text-transform:uppercase; letter-spacing:.04em; }
+  .ta-chips { display:flex; gap:6px; flex-wrap:wrap; margin:6px 0 4px; }
+  .ta-chips .chip { padding:6px 11px; font-size:14px; }
+  .ta-row { display:flex; align-items:center; gap:8px; padding:6px 0; border-bottom:1px solid var(--divider-color); font-size:14px; }
+  .ta-row span.n { flex:1; }
+  .ta-row button { border:0; background:none; cursor:pointer; color: var(--secondary-text-color); font-size:14px; }
+  a.btn { text-decoration:none; display:inline-flex; align-items:center; gap:6px; }
   .pick-list { max-height:260px; overflow:auto; margin-top:8px; }
   .pick { padding:8px 6px; border-bottom:1px solid var(--divider-color); cursor:pointer; }
   .pick:hover { background: var(--card-background-color); }
@@ -154,6 +169,7 @@
         haveText: localStorage.getItem("gs_recipes_have") || "", makeCat: "", basics: true, makeOnline: true,
         making: false, made: null, have: null,
         weekStart: iso(monday(new Date())), plan: null, planBusy: false, picker: null, pickFilter: "",
+        takeaway: null, takeawayEdit: false, taEditId: null, orderFor: null,
         weekList: null, cost: null, costing: false, cookedForm: false, planForm: false, scanning: false,
         cook: null, timers: [],
       };
@@ -474,10 +490,64 @@
       this._planLoading = false;
     }
 
-    async planSet(date, meal, recipe_id, note) {
-      await this.ws("plan_set", { date, meal, recipe_id: recipe_id || null, note: note || null });
-      this.s.picker = null;
+    async planSet(date, meal, recipe_id, note, takeaway_id) {
+      try {
+        await this.ws("plan_set", { date, meal, recipe_id: recipe_id || null, note: note || null, takeaway_id: takeaway_id || null });
+      } catch (e) { this.toast(e.message || String(e)); return; }
+      this.s.picker = null; this.s.orderFor = null; this.s.takeawayEdit = false;
       await this.loadPlan();
+    }
+
+    async loadTakeaway() {
+      if (this._taLoading) return;
+      this._taLoading = true;
+      try { this.set({ takeaway: (await this.ws("takeaway")).places }); }
+      catch (e) { this.set({ takeaway: [] }); }
+      this._taLoading = false;
+    }
+
+    async saveTakeaway() {
+      const root = this.shadowRoot;
+      const v = (n) => root.querySelector(`[name="ta-${n}"]`)?.value.trim() || "";
+      if (!v("name")) { this.toast("Give it a name first"); return; }
+      try {
+        const r = await this.ws("takeaway_save", { name: v("name"), kind: v("kind"), url: v("url"), place_id: this.s.taEditId });
+        this.toast(this.s.taEditId ? `Saved ${r.place.name}` : `🥡 Added ${r.place.name}`);
+        this.set({ takeaway: r.places, taEditId: null });
+      } catch (e) { this.toast(e.message || String(e)); }
+    }
+
+    renderTakeawayPicker(date, meal) {
+      const s = this.s;
+      if (!s.takeaway) { setTimeout(() => this.loadTakeaway()); return `<h3>🥡 Takeaway</h3><span class="spin"></span>`; }
+      const chips = s.takeaway.map((p) => `<button class="chip" data-pick-takeaway="${esc(p.id)}" title="${esc(p.kind)}">${esc(p.icon)} ${esc(p.name)}</button>`).join("");
+      const editing = s.taEditId ? s.takeaway.find((p) => p.id === s.taEditId) || {} : {};
+      const edit = s.takeawayEdit ? `<div class="box" style="background:var(--card-background-color);margin-top:8px">
+          <b>${s.taEditId ? "Change takeaway place" : "Add a favourite"}</b>
+          <div class="row" style="margin-top:8px;flex-wrap:wrap"><input name="ta-name" placeholder="Name, e.g. Pho Tau Bay" value="${esc(editing.name || "")}">
+            <input name="ta-kind" list="ta-kinds" placeholder="Food, e.g. Vietnamese" value="${esc(editing.kind || "")}"></div>
+          <datalist id="ta-kinds">${["Charcoal chicken", "Vietnamese", "Lebanese", "Pizza", "Fish and chips", "Chinese", "Thai", "Indian", "Japanese", "Korean", "Burgers", "Chicken", "Mexican", "Italian", "Kebab", "Sandwiches", "Dessert"].map((k) => `<option value="${k}">`).join("")}</datalist>
+          <div class="row" style="margin-top:8px"><input name="ta-url" placeholder="Order link (optional): their website or Uber Eats page" value="${esc(editing.url || "")}"></div>
+          <div class="actions"><button class="btn" data-ta-save>${s.taEditId ? "Save" : "Add"}</button>${s.taEditId ? '<button class="btn ghost" data-ta-new>New instead</button>' : ""}<button class="btn ghost" data-ta-done>Done</button></div>
+          <div style="margin-top:10px">${s.takeaway.map((p) => `<div class="ta-row"><span>${esc(p.icon)}</span><span class="n">${esc(p.name)} <span class="sub">${p.kind && p.kind.toLowerCase() !== p.name.toLowerCase() ? esc(p.kind) : ""}${p.url ? " 🔗" : ""}</span></span>
+            <button data-ta-edit="${esc(p.id)}" title="Change">✏️</button><button data-ta-del="${esc(p.id)}" title="Remove">✕</button></div>`).join("") || '<div class="sub">No takeaway places yet.</div>'}</div></div>` : "";
+      return `<h3 style="margin-top:4px">🥡 Takeaway</h3>
+        <div class="ta-chips">${chips}<button class="chip" data-ta-edit-open>${s.takeawayEdit ? "Close edit" : "✏️ Edit list"}</button></div>${edit}
+        <h3>📖 Or one of our recipes</h3>`;
+    }
+
+    renderOrder() {
+      const s = this.s;
+      const [date, meal] = s.orderFor.split("|");
+      const day = (s.plan || []).find((d) => d.date === date);
+      const m = day && day.meals[meal];
+      if (!m || !m.takeaway) return "";
+      const own = safeUrl(m.url);
+      return `<div class="box"><h3>${esc(m.icon)} ${esc(m.name)} <span class="sub">· ${meal.toLowerCase()} ${esc(new Date(date + "T12:00").toLocaleDateString(undefined, { weekday: "long" }))}</span></h3>
+        <div class="sub">Order it from:</div>
+        <div class="actions">${own ? `<a class="btn" href="${esc(own)}" target="_blank" rel="noopener"><ha-icon icon="mdi:open-in-new"></ha-icon>${esc(new URL(own).hostname.replace(/^www\./, ""))}</a>` : ""}
+          ${ORDER_APPS.map(([n, f]) => `<a class="btn ${own ? "ghost" : ""}" href="${esc(f(m.name))}" target="_blank" rel="noopener">${n}</a>`).join("")}</div>
+        <div class="actions"><button class="btn ghost" data-order-change="${date}|${meal}">Change</button><button class="btn ghost" data-plan-clear="${date}|${meal}">Remove</button><button class="btn ghost" data-order-close>Close</button></div></div>`;
     }
 
     async planFill() {
@@ -840,6 +910,8 @@
         if (m && m.recipe_id) return `<div class="slot filled" data-plan-open-recipe="${esc(m.recipe_id)}" data-plan-servings="${m.servings || ""}">
           <div class="thumb" style="${safeUrl(m.image) ? `background-image:url('${esc(safeUrl(m.image))}')` : ""}">${safeUrl(m.image) ? "" : icon}</div>
           <div class="sname">${esc(m.name)}</div><button class="x" data-plan-clear="${d.date}|${meal}">✕</button></div>`;
+        if (m && m.takeaway) return `<div class="slot filled takeaway" data-plan-order="${d.date}|${meal}">
+          <div class="thumb">${esc(m.icon || "🥡")}</div><div class="sname"><div class="tag">Takeaway</div>${esc(m.name)}</div><button class="x" data-plan-clear="${d.date}|${meal}">✕</button></div>`;
         if (m && m.note) return `<div class="slot filled"><div class="thumb">${icon}</div><div class="sname">${esc(m.note)}</div><button class="x" data-plan-clear="${d.date}|${meal}">✕</button></div>`;
         return `<div class="slot empty" data-plan-pick="${d.date}|${meal}"><span class="sub">${icon} + ${meal}</span></div>`;
       };
@@ -850,10 +922,11 @@
         const list = s.recipes.filter((r) => !f || r.name.toLowerCase().includes(f))
           .sort((a, b) => (want.includes(b.category) - want.includes(a.category)) || a.name.localeCompare(b.name));
         return `<div class="box"><h3>${meal} on ${new Date(date + "T12:00").toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "short" })}</h3>
+          ${this.renderTakeawayPicker(date, meal)}
           <div class="row"><input data-keep="pick" data-input="pickFilter" placeholder="Search my recipes" value="${esc(s.pickFilter)}">
           <button class="btn ghost" data-pick-surprise style="flex:0">🎲</button><button class="btn ghost" data-pick-cancel style="flex:0">Cancel</button></div>
           <div class="pick-list">${list.map((r) => `<div class="pick" data-pick-recipe="${esc(r.id)}">${catIcon(r.category)} ${esc(r.name)}${r.rating ? ` <span class="sub">${"★".repeat(r.rating)}</span>` : ""}</div>`).join("") || '<div class="sub">No saved recipes yet.</div>'}</div>
-          <div class="row" style="margin-top:8px"><input name="pick-note" placeholder="Or just a note: Takeaway, Leftovers, Out…"><button class="btn ghost" data-pick-note style="flex:0">Add note</button></div></div>`;
+          <div class="row" style="margin-top:8px"><input name="pick-note" placeholder="Or just a note: Leftovers, Out, At Nan's…"><button class="btn ghost" data-pick-note style="flex:0">Add note</button></div></div>`;
       })() : "";
       const week = s.weekList ? `<div class="box"><h3>🛒 This week's shopping</h3>
           ${s.weekList.map((x, i) => `<div class="ing ${x.include ? "" : "off"}" data-week-ing="${i}"><input type="checkbox" ${x.include ? "checked" : ""} tabindex="-1">
@@ -867,7 +940,7 @@
           <button class="btn ghost" data-week="7" style="flex:0">›</button></div>
         <div class="actions"><button class="btn ghost" data-plan-fill ${s.planBusy ? "disabled" : ""}>🎲 Fill empty dinners</button>
           <button class="btn" data-week-list><ha-icon icon="mdi:cart-plus"></ha-icon>Shopping for the week</button></div>
-        ${picker}${week}
+        ${picker}${s.orderFor && !s.picker ? this.renderOrder() : ""}${week}
         <div class="week">${s.plan.map((d) => `<div class="day ${d.date === today ? "today" : ""}">
           <div class="dname">${new Date(d.date + "T12:00").toLocaleDateString(undefined, { weekday: "short", day: "numeric" })}${d.date === today ? " · today" : ""}</div>
           ${MEALS.map(([m, i]) => slot(d, m, i)).join("")}</div>`).join("")}</div>`;
@@ -1013,8 +1086,21 @@
         this.s.weekStart = d ? iso(addDays(new Date(this.s.weekStart + "T12:00"), d)) : iso(monday(new Date()));
         this.set({ plan: null, weekList: null, picker: null });
       });
-      on("[data-plan-pick]", (el) => this.set({ picker: el.dataset.planPick, pickFilter: "" }));
-      on("[data-pick-cancel]", () => this.set({ picker: null }));
+      on("[data-plan-pick]", (el) => this.set({ picker: el.dataset.planPick, pickFilter: "", orderFor: null }));
+      on("[data-pick-cancel]", () => this.set({ picker: null, takeawayEdit: false, taEditId: null }));
+      on("[data-pick-takeaway]", (el) => { const [d, m] = this.s.picker.split("|"); this.planSet(d, m, null, null, el.dataset.pickTakeaway); });
+      on("[data-ta-edit-open]", () => this.set({ takeawayEdit: !this.s.takeawayEdit, taEditId: null }));
+      on("[data-ta-done]", () => this.set({ takeawayEdit: false, taEditId: null }));
+      on("[data-ta-new]", () => this.set({ taEditId: null }));
+      on("[data-ta-save]", () => this.saveTakeaway());
+      on("[data-ta-edit]", (el) => this.set({ taEditId: el.dataset.taEdit }));
+      on("[data-ta-del]", async (el) => {
+        try { this.set({ takeaway: (await this.ws("takeaway_delete", { place_id: el.dataset.taDel })).places, taEditId: null }); }
+        catch (e) { this.toast(e.message || String(e)); }
+      });
+      on("[data-plan-order]", (el) => this.set({ orderFor: el.dataset.planOrder, picker: null }));
+      on("[data-order-close]", () => this.set({ orderFor: null }));
+      on("[data-order-change]", (el) => this.set({ picker: el.dataset.orderChange, orderFor: null, pickFilter: "" }));
       on("[data-pick-recipe]", (el) => { const [d, m] = this.s.picker.split("|"); this.planSet(d, m, el.dataset.pickRecipe); });
       on("[data-pick-note]", () => {
         const note = this.shadowRoot.querySelector('[name="pick-note"]').value.trim();

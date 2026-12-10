@@ -206,12 +206,43 @@ def ws_plan(hass, connection, msg):
 @websocket_api.websocket_command({vol.Required("type"): "grocery_saver/recipes/plan_set",
                                   vol.Required("date"): str, vol.Required("meal"): str,
                                   vol.Optional("recipe_id"): vol.Any(None, str),
-                                  vol.Optional("servings"): vol.Any(None, int), vol.Optional("note"): vol.Any(None, str)})
+                                  vol.Optional("servings"): vol.Any(None, int), vol.Optional("note"): vol.Any(None, str),
+                                  vol.Optional("takeaway_id"): vol.Any(None, str)})
 @callback
 def ws_plan_set(hass, connection, msg):
     def _do():
-        X.plan_set(get_book(hass), msg["date"], msg["meal"], msg.get("recipe_id"), msg.get("servings"), msg.get("note"))
+        X.plan_set(get_book(hass), msg["date"], msg["meal"], msg.get("recipe_id"), msg.get("servings"), msg.get("note"),
+                   msg.get("takeaway_id"))
         return {"ok": True}
+    _ws(hass, connection, msg, _do)
+
+
+@websocket_api.websocket_command({vol.Required("type"): "grocery_saver/recipes/takeaway"})
+@callback
+def ws_takeaway(hass, connection, msg):
+    _ws(hass, connection, msg, lambda: {"places": X.takeaway_places(get_book(hass))})
+
+
+@websocket_api.websocket_command({vol.Required("type"): "grocery_saver/recipes/takeaway_save",
+                                  vol.Required("name"): str, vol.Optional("kind"): vol.Any(None, str),
+                                  vol.Optional("url"): vol.Any(None, str), vol.Optional("place_id"): vol.Any(None, str)})
+@callback
+def ws_takeaway_save(hass, connection, msg):
+    def _do():
+        book = get_book(hass)
+        place = X.takeaway_save(book, msg["name"], msg.get("kind"), msg.get("url"), msg.get("place_id"))
+        return {"place": place, "places": X.takeaway_places(book)}
+    _ws(hass, connection, msg, _do)
+
+
+@websocket_api.websocket_command({vol.Required("type"): "grocery_saver/recipes/takeaway_delete",
+                                  vol.Required("place_id"): str})
+@callback
+def ws_takeaway_delete(hass, connection, msg):
+    def _do():
+        book = get_book(hass)
+        X.takeaway_delete(book, msg["place_id"])
+        return {"places": X.takeaway_places(book)}
     _ws(hass, connection, msg, _do)
 
 
@@ -412,7 +443,7 @@ async def async_setup_recipes(hass: HomeAssistant) -> None:
     await book.async_load()
     hass.data[DATA_BOOK] = book
     for cmd in (ws_list, ws_get, ws_save, ws_delete, ws_favourite, ws_search_online, ws_online_recipe,
-                ws_import_url, ws_shopping_preview, ws_add_to_list, ws_what_can_i_make, ws_plan, ws_plan_set,
+                ws_import_url, ws_shopping_preview, ws_add_to_list, ws_what_can_i_make, ws_plan, ws_plan_set, ws_takeaway, ws_takeaway_save, ws_takeaway_delete,
                 ws_plan_fill, ws_plan_shopping, ws_surprise, ws_cooked, ws_rate, ws_recently_bought, ws_cost, ws_scan,
                 ws_photo, ws_parse_text):
         websocket_api.async_register_command(hass, cmd)
