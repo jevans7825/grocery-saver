@@ -19,7 +19,8 @@ NONE = "Choose an item…"
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_entities: AddEntitiesCallback) -> None:
     async_add_entities([FixItem(entry.runtime_data, entry), ListOrder(entry.runtime_data, entry),
-                        ShopAt(entry.runtime_data, entry), ShowingList(entry.runtime_data, entry)])
+                        ShopAt(entry.runtime_data, entry), ShowingList(entry.runtime_data, entry),
+                        WatchSort(entry.runtime_data, entry)])
 
 
 class FixItem(CoordinatorEntity[GrocerySaverCoordinator], SelectEntity):
@@ -136,3 +137,35 @@ class ShowingList(ListOrder):
 
     async def async_select_option(self, option: str) -> None:
         await self.coordinator.async_show_list(option)
+
+
+WATCH_SORTS = {"deals": "Deals first", "name": "A to Z", "price": "Cheapest first", "store": "By store"}
+
+
+class WatchSort(CoordinatorEntity[GrocerySaverCoordinator], SelectEntity):
+    """How the watch list is sorted on the dashboard."""
+
+    _attr_has_entity_name = True
+    _attr_name = "Watch list sort"
+    _attr_icon = "mdi:sort"
+    _attr_options = list(WATCH_SORTS.values())
+
+    def __init__(self, coordinator: GrocerySaverCoordinator, entry: ConfigEntry) -> None:
+        super().__init__(coordinator)
+        self._attr_unique_id = f"{entry.entry_id}_watch_sort"
+        self._attr_device_info = device_info(entry.entry_id)
+
+    async def async_added_to_hass(self) -> None:
+        await super().async_added_to_hass()
+        self.async_on_remove(self.coordinator.add_watch_listener(self.async_write_ha_state))
+
+    @property
+    def available(self) -> bool:
+        return True
+
+    @property
+    def current_option(self) -> str:
+        return WATCH_SORTS.get(self.coordinator.watch_sort, WATCH_SORTS["deals"])
+
+    async def async_select_option(self, option: str) -> None:
+        await self.coordinator.async_set_watch_sort(next((k for k, v in WATCH_SORTS.items() if v == option), "deals"))

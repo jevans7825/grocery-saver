@@ -125,6 +125,7 @@ class GrocerySaverCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._list_lock = asyncio.Lock()
         self.receipts: Any = None  # ReceiptBook, set in async_setup_entry
         self.weekly_budget: float = 0.0
+        self.watch_sort = "deals"  # deals | name | price | store
         self.shop_at = ""  # "" = any store, else "Aldi" / "Woolworths" / "Coles"
         self.shop_rows: list[dict[str, Any]] = []
         self.shop_elsewhere: list[dict[str, Any]] = []
@@ -275,9 +276,23 @@ class GrocerySaverCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 "paid": paid.get(parse_item(w["summary"]).query.lower()),
             })
         rank = {"great": 0, "good": 1}
-        out.sort(key=lambda x: (rank.get(x["verdict"] if x.get("saving") is not None else "", 2),
-                                x["status"] != "priced", x["item"].lower()))
+        order = getattr(self, "watch_sort", "deals")
+        if order == "name":
+            out.sort(key=lambda x: x["item"].lower())
+        elif order == "price":
+            out.sort(key=lambda x: (x["price"] is None, x["price"] or 0, x["item"].lower()))
+        elif order == "store":
+            stores = {s: i for i, s in enumerate(self.stores)}
+            out.sort(key=lambda x: (stores.get(x["store_key"], 99), x["item"].lower()))
+        else:
+            out.sort(key=lambda x: (rank.get(x["verdict"] if x.get("saving") is not None else "", 2),
+                                    x["status"] != "priced", x["item"].lower()))
         return out
+
+    async def async_set_watch_sort(self, order: str) -> None:
+        self.watch_sort = order if order in ("deals", "name", "price", "store") else "deals"
+        self._save()
+        self._watch_changed()
 
     def _recount_watch(self) -> None:
         rows = self.watch_result.get("rows", [])
@@ -386,7 +401,7 @@ class GrocerySaverCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                      "_notified": self._notified,
                      "_meta": self.meta, "_bought": self.bought, "_done_seen": sorted(self._done_seen),
                      "_done_seeded": self._done_seeded, "_list_order": self.list_order,
-                     "_budget": self.weekly_budget, "_shop_at": self.shop_at, "_active_list": self.active_list, "_budget_alerted": self.budget_alerted}, 30)
+                     "_budget": self.weekly_budget, "_shop_at": self.shop_at, "_watch_sort": self.watch_sort, "_active_list": self.active_list, "_budget_alerted": self.budget_alerted}, 30)
 
     async def async_load(self) -> None:
         saved = await self._store.async_load() or {}
@@ -408,6 +423,7 @@ class GrocerySaverCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self.list_order = saved.get("_list_order", "aisle")
         self.weekly_budget = float(saved.get("_budget") or 0)
         self.shop_at = saved.get("_shop_at", "")
+        self.watch_sort = saved.get("_watch_sort", "deals")
         await self.book.async_load()
         self.active_list = saved.get("_active_list", MAIN)
         if self.active_list != MAIN and self.book.get(self.active_list) is None:

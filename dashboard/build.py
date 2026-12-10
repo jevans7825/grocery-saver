@@ -247,6 +247,25 @@ def pill(icon, name, action, data=None):
 W = "sensor.grocery_saver_watch_list_deals"
 
 
+def sort_chip(label, option):
+    ent = "select.grocery_saver_watch_list_sort"
+    return {
+        "type": "custom:button-card", "entity": ent, "name": label, "show_icon": False, "show_state": False,
+        "tap_action": {"action": "perform-action", "perform_action": "select.select_option", "haptic": "light",
+                       "data": {"entity_id": ent, "option": option}},
+        "styles": {"card": [{"padding": "8px 2px"}, {"border-radius": "999px"}, {"box-shadow": "none"},
+                            {"border": f"[[[ return entity.state === '{option}' ? '2px solid #e8590c' : '1px solid var(--divider-color)'; ]]]"},
+                            {"background": f"[[[ return entity.state === '{option}' ? '#e8590c' : 'none'; ]]]"},
+                            {"color": f"[[[ return entity.state === '{option}' ? 'white' : 'var(--primary-text-color)'; ]]]"}],
+                   "name": [{"font-size": "13px"}, {"font-weight": "600"}]},
+    }
+
+
+watch_sort_chips = {"type": "grid", "columns": 4, "square": False, "cards": [
+    sort_chip("Deals", "Deals first"), sort_chip("A–Z", "A to Z"),
+    sort_chip("Price", "Cheapest first"), sort_chip("Store", "By store")]}
+
+
 def watch_row(n):
     r = f"(states['{W}'].attributes.rows || [])[{n - 1}] || {{}}"
     return {
@@ -710,6 +729,7 @@ view = {
                 pill("mdi:playlist-plus", "Add my list", "grocery_saver.watch_from_list"),
                 pill("mdi:refresh", "Check now", "grocery_saver.refresh_watch"),
             ]},
+            watch_sort_chips,
             *[{**watch_row(n), "visibility": [{"condition": "numeric_state", "entity": "todo.grocery_saver_watch_list", "above": n - 0.5}]}
               for n in range(1, 121)],
             watch_note,

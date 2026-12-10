@@ -152,6 +152,18 @@ async def test_watch_add_many_and_rows(hass):
         assert by["Tim Tams"]["status"] == "priced" and set(by["Tim Tams"]["prices"]) == {"woolworths", "coles"}
         assert by["Unicorn steaks"]["status"] == "not_found"
         assert rows[-1]["item"] == "Unicorn steaks"
+        # Sorting
+        await hass.services.async_call("select", "select_option", {"entity_id": "select.grocery_saver_watch_list_sort",
+                                                                   "option": "Cheapest first"}, blocking=True)
+        rows = hass.states.get("sensor.grocery_saver_watch_list_deals").attributes["rows"]
+        prices = [r["price"] for r in rows if r["price"] is not None]
+        assert prices == sorted(prices) and rows[-1]["item"] == "Unicorn steaks"
+        await hass.services.async_call("select", "select_option", {"entity_id": "select.grocery_saver_watch_list_sort",
+                                                                   "option": "A to Z"}, blocking=True)
+        rows = hass.states.get("sensor.grocery_saver_watch_list_deals").attributes["rows"]
+        assert [r["item"] for r in rows] == ["Milk 2L", "Tim Tams", "Unicorn steaks"]
+        await hass.services.async_call("select", "select_option", {"entity_id": "select.grocery_saver_watch_list_sort",
+                                                                   "option": "Deals first"}, blocking=True)
         await hass.services.async_call("grocery_saver", "watch_remove", {"item": "tim tams"}, blocking=True)
         await hass.async_block_till_done()
         assert [r["item"] for r in hass.states.get("sensor.grocery_saver_watch_list_deals").attributes["rows"]] == ["Milk 2L", "Unicorn steaks"]

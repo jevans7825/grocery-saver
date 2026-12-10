@@ -7856,6 +7856,102 @@ sections:
         name:
         - font-size: 13px
         - justify-self: start
+  - type: grid
+    columns: 4
+    square: false
+    cards:
+    - type: custom:button-card
+      entity: select.grocery_saver_watch_list_sort
+      name: Deals
+      show_icon: false
+      show_state: false
+      tap_action:
+        action: perform-action
+        perform_action: select.select_option
+        haptic: light
+        data:
+          entity_id: select.grocery_saver_watch_list_sort
+          option: Deals first
+      styles:
+        card:
+        - padding: 8px 2px
+        - border-radius: 999px
+        - box-shadow: none
+        - border: '[[[ return entity.state === ''Deals first'' ? ''2px solid #e8590c'' : ''1px solid var(--divider-color)''; ]]]'
+        - background: '[[[ return entity.state === ''Deals first'' ? ''#e8590c'' : ''none''; ]]]'
+        - color: '[[[ return entity.state === ''Deals first'' ? ''white'' : ''var(--primary-text-color)''; ]]]'
+        name:
+        - font-size: 13px
+        - font-weight: '600'
+    - type: custom:button-card
+      entity: select.grocery_saver_watch_list_sort
+      name: A–Z
+      show_icon: false
+      show_state: false
+      tap_action:
+        action: perform-action
+        perform_action: select.select_option
+        haptic: light
+        data:
+          entity_id: select.grocery_saver_watch_list_sort
+          option: A to Z
+      styles:
+        card:
+        - padding: 8px 2px
+        - border-radius: 999px
+        - box-shadow: none
+        - border: '[[[ return entity.state === ''A to Z'' ? ''2px solid #e8590c'' : ''1px solid var(--divider-color)''; ]]]'
+        - background: '[[[ return entity.state === ''A to Z'' ? ''#e8590c'' : ''none''; ]]]'
+        - color: '[[[ return entity.state === ''A to Z'' ? ''white'' : ''var(--primary-text-color)''; ]]]'
+        name:
+        - font-size: 13px
+        - font-weight: '600'
+    - type: custom:button-card
+      entity: select.grocery_saver_watch_list_sort
+      name: Price
+      show_icon: false
+      show_state: false
+      tap_action:
+        action: perform-action
+        perform_action: select.select_option
+        haptic: light
+        data:
+          entity_id: select.grocery_saver_watch_list_sort
+          option: Cheapest first
+      styles:
+        card:
+        - padding: 8px 2px
+        - border-radius: 999px
+        - box-shadow: none
+        - border: '[[[ return entity.state === ''Cheapest first'' ? ''2px solid #e8590c'' : ''1px solid var(--divider-color)''; ]]]'
+        - background: '[[[ return entity.state === ''Cheapest first'' ? ''#e8590c'' : ''none''; ]]]'
+        - color: '[[[ return entity.state === ''Cheapest first'' ? ''white'' : ''var(--primary-text-color)''; ]]]'
+        name:
+        - font-size: 13px
+        - font-weight: '600'
+    - type: custom:button-card
+      entity: select.grocery_saver_watch_list_sort
+      name: Store
+      show_icon: false
+      show_state: false
+      tap_action:
+        action: perform-action
+        perform_action: select.select_option
+        haptic: light
+        data:
+          entity_id: select.grocery_saver_watch_list_sort
+          option: By store
+      styles:
+        card:
+        - padding: 8px 2px
+        - border-radius: 999px
+        - box-shadow: none
+        - border: '[[[ return entity.state === ''By store'' ? ''2px solid #e8590c'' : ''1px solid var(--divider-color)''; ]]]'
+        - background: '[[[ return entity.state === ''By store'' ? ''#e8590c'' : ''none''; ]]]'
+        - color: '[[[ return entity.state === ''By store'' ? ''white'' : ''var(--primary-text-color)''; ]]]'
+        name:
+        - font-size: 13px
+        - font-weight: '600'
   - type: custom:button-card
     entity: sensor.grocery_saver_watch_list_deals
     show_icon: false
