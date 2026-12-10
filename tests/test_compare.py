@@ -143,3 +143,15 @@ def test_loose():
 if __name__ == "__main__":
     for k, f in list(globals().items()):
         if k.startswith("test_"): f(); print("ok", k)
+
+
+def test_small_pack_does_not_make_store_look_cheaper():
+    """IGA's 49g M&Ms ($1.50) mustn't beat Aldi's 180g ($4.79) in the store total."""
+    item = c.parse_item("Milk Chocolate MMs 180g")
+    aldi = c.Product("aldi", "1", "M&Ms 180g", 4.79)
+    iga = c.Product("iga", "2", "M&Ms 49g", 1.50, size_note="49g, not 180g", equiv=5.51)
+    b = c.build_basket([item], {item.raw: {"aldi": aldi, "iga": iga}}, ["aldi", "iga"])
+    assert b["split_total"] == 4.79
+    assert b["store_totals"] == {"aldi": 4.79, "iga": 5.51}
+    assert b["store_shelf_totals"]["iga"] == 1.5 and b["store_adjusted"]["iga"] == 1
+    assert b["split_total"] <= min(b["store_totals"].values())

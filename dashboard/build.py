@@ -82,7 +82,7 @@ def store_card(key, name, colour, letter):
             "cover": """[[[
               const a = entity.attributes;
               if (a.working === false) return '<ha-icon icon="mdi:alert-circle-outline" style="--mdc-icon-size:14px;color:var(--warning-color)"></ha-icon> ' + (a.paused_until ? 'Paused · retrying' : 'Not reachable');
-              return (a.priced || 0) + ' of ' + (a.items_total || 0) + ' items' + (a.specials ? ' · ' + a.specials + ' on special' : '');
+              return (a.priced || 0) + ' of ' + (a.items_total || 0) + ' items' + (a.specials ? ' · ' + a.specials + ' on special' : '') + (a.sizes_adjusted ? ' · ' + a.sizes_adjusted + ' smaller pack' + (a.sizes_adjusted > 1 ? 's' : '') + ' scaled up' : '');
             ]]]""",
         },
         "styles": {

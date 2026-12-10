@@ -292,6 +292,10 @@ def build_basket(
     store_totals = {s: 0.0 for s in stores}
     store_priced = {s: 0 for s in stores}
     store_specials = {s: 0 for s in stores}
+    # Totals are for the amounts on your list: a smaller pack (e.g. 49g when you
+    # want 180g) is scaled up, so a store can't look cheap by selling less.
+    store_shelf = {s: 0.0 for s in stores}
+    store_adjusted = {s: 0 for s in stores}
     split_total = 0.0
     split_by_store: dict[str, list[dict[str, Any]]] = {s: [] for s in stores}
     rows: list[dict[str, Any]] = []
@@ -309,7 +313,10 @@ def build_basket(
             if p is None:
                 continue
             line = round(p.price * item.qty, 2)
-            store_totals[s] += line
+            store_totals[s] += p.compare_price * item.qty
+            store_shelf[s] += line
+            if p.equiv is not None:
+                store_adjusted[s] += 1
             store_priced[s] += 1
             if p.on_special:
                 store_specials[s] += 1
@@ -344,7 +351,7 @@ def build_basket(
         if best is None:
             unpriced.append(item.query)
         else:
-            split_total += best.price * item.qty
+            split_total += best.compare_price * item.qty
             split_by_store[best.store].append(
                 {"item": item.query, "qty": item.qty, "name": best.name, "line": row["best_price"],
                  "special": best.on_special, "url": best.url, "image": best.image, "size_note": best.size_note,
@@ -376,7 +383,7 @@ def build_basket(
     like_for_like = {s: 0.0 for s in stores}
     for item in priced_everywhere:
         for s in stores:
-            like_for_like[s] += matches[item.raw][s].price * item.qty
+            like_for_like[s] += matches[item.raw][s].compare_price * item.qty
 
     # Saving from splitting, measured on the items the best single store covers.
     savings_vs_single = 0.0
@@ -398,6 +405,8 @@ def build_basket(
         "split_by_store": split_by_store,
         "stores_used": stores_used,
         "store_totals": {s: round(v, 2) for s, v in store_totals.items()},
+        "store_shelf_totals": {s: round(v, 2) for s, v in store_shelf.items()},
+        "store_adjusted": store_adjusted,
         "store_priced": store_priced,
         "store_specials": store_specials,
         "best_single": best_single,

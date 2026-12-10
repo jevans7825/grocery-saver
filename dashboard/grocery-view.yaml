@@ -78,7 +78,7 @@ sections:
         best: '[[[ const b = states[''sensor.grocery_saver_best_single_store'']; return b && b.state === ''Woolworths'' ? ''BEST'' : ''''; ]]]'
         total: '[[[ return ''$'' + Number(entity.state || 0).toFixed(2); ]]]'
         bar: "[[[\n              const a = entity.attributes, n = a.items_total || 0, p = a.priced || 0;\n              const pct = n ? Math.round(100 * p / n) : 0;\n              return `<div style=\"height:6px;border-radius:3px;background:var(--divider-color);overflow:hidden\">\n                        <div style=\"height:100%;width:${pct}%;background:#178841\"></div></div>`;\n            ]]]"
-        cover: "[[[\n              const a = entity.attributes;\n              if (a.working === false) return '<ha-icon icon=\"mdi:alert-circle-outline\" style=\"--mdc-icon-size:14px;color:var(--warning-color)\"></ha-icon> ' + (a.paused_until ? 'Paused · retrying' : 'Not reachable');\n              return (a.priced || 0) + ' of ' + (a.items_total || 0) + ' items' + (a.specials ? ' · ' + a.specials + ' on special' : '');\n            ]]]"
+        cover: "[[[\n              const a = entity.attributes;\n              if (a.working === false) return '<ha-icon icon=\"mdi:alert-circle-outline\" style=\"--mdc-icon-size:14px;color:var(--warning-color)\"></ha-icon> ' + (a.paused_until ? 'Paused · retrying' : 'Not reachable');\n              return (a.priced || 0) + ' of ' + (a.items_total || 0) + ' items' + (a.specials ? ' · ' + a.specials + ' on special' : '') + (a.sizes_adjusted ? ' · ' + a.sizes_adjusted + ' smaller pack' + (a.sizes_adjusted > 1 ? 's' : '') + ' scaled up' : '');\n            ]]]"
       styles:
         card:
         - padding: 14px
@@ -149,7 +149,7 @@ sections:
         best: '[[[ const b = states[''sensor.grocery_saver_best_single_store'']; return b && b.state === ''Coles'' ? ''BEST'' : ''''; ]]]'
         total: '[[[ return ''$'' + Number(entity.state || 0).toFixed(2); ]]]'
         bar: "[[[\n              const a = entity.attributes, n = a.items_total || 0, p = a.priced || 0;\n              const pct = n ? Math.round(100 * p / n) : 0;\n              return `<div style=\"height:6px;border-radius:3px;background:var(--divider-color);overflow:hidden\">\n                        <div style=\"height:100%;width:${pct}%;background:#e01a22\"></div></div>`;\n            ]]]"
-        cover: "[[[\n              const a = entity.attributes;\n              if (a.working === false) return '<ha-icon icon=\"mdi:alert-circle-outline\" style=\"--mdc-icon-size:14px;color:var(--warning-color)\"></ha-icon> ' + (a.paused_until ? 'Paused · retrying' : 'Not reachable');\n              return (a.priced || 0) + ' of ' + (a.items_total || 0) + ' items' + (a.specials ? ' · ' + a.specials + ' on special' : '');\n            ]]]"
+        cover: "[[[\n              const a = entity.attributes;\n              if (a.working === false) return '<ha-icon icon=\"mdi:alert-circle-outline\" style=\"--mdc-icon-size:14px;color:var(--warning-color)\"></ha-icon> ' + (a.paused_until ? 'Paused · retrying' : 'Not reachable');\n              return (a.priced || 0) + ' of ' + (a.items_total || 0) + ' items' + (a.specials ? ' · ' + a.specials + ' on special' : '') + (a.sizes_adjusted ? ' · ' + a.sizes_adjusted + ' smaller pack' + (a.sizes_adjusted > 1 ? 's' : '') + ' scaled up' : '');\n            ]]]"
       styles:
         card:
         - padding: 14px
@@ -220,7 +220,7 @@ sections:
         best: '[[[ const b = states[''sensor.grocery_saver_best_single_store'']; return b && b.state === ''Aldi'' ? ''BEST'' : ''''; ]]]'
         total: '[[[ return ''$'' + Number(entity.state || 0).toFixed(2); ]]]'
         bar: "[[[\n              const a = entity.attributes, n = a.items_total || 0, p = a.priced || 0;\n              const pct = n ? Math.round(100 * p / n) : 0;\n              return `<div style=\"height:6px;border-radius:3px;background:var(--divider-color);overflow:hidden\">\n                        <div style=\"height:100%;width:${pct}%;background:#1d4fa3\"></div></div>`;\n            ]]]"
-        cover: "[[[\n              const a = entity.attributes;\n              if (a.working === false) return '<ha-icon icon=\"mdi:alert-circle-outline\" style=\"--mdc-icon-size:14px;color:var(--warning-color)\"></ha-icon> ' + (a.paused_until ? 'Paused · retrying' : 'Not reachable');\n              return (a.priced || 0) + ' of ' + (a.items_total || 0) + ' items' + (a.specials ? ' · ' + a.specials + ' on special' : '');\n            ]]]"
+        cover: "[[[\n              const a = entity.attributes;\n              if (a.working === false) return '<ha-icon icon=\"mdi:alert-circle-outline\" style=\"--mdc-icon-size:14px;color:var(--warning-color)\"></ha-icon> ' + (a.paused_until ? 'Paused · retrying' : 'Not reachable');\n              return (a.priced || 0) + ' of ' + (a.items_total || 0) + ' items' + (a.specials ? ' · ' + a.specials + ' on special' : '') + (a.sizes_adjusted ? ' · ' + a.sizes_adjusted + ' smaller pack' + (a.sizes_adjusted > 1 ? 's' : '') + ' scaled up' : '');\n            ]]]"
       styles:
         card:
         - padding: 14px
@@ -291,7 +291,7 @@ sections:
         best: '[[[ const b = states[''sensor.grocery_saver_best_single_store'']; return b && b.state === ''IGA'' ? ''BEST'' : ''''; ]]]'
         total: '[[[ return ''$'' + Number(entity.state || 0).toFixed(2); ]]]'
         bar: "[[[\n              const a = entity.attributes, n = a.items_total || 0, p = a.priced || 0;\n              const pct = n ? Math.round(100 * p / n) : 0;\n              return `<div style=\"height:6px;border-radius:3px;background:var(--divider-color);overflow:hidden\">\n                        <div style=\"height:100%;width:${pct}%;background:#e8590c\"></div></div>`;\n            ]]]"
-        cover: "[[[\n              const a = entity.attributes;\n              if (a.working === false) return '<ha-icon icon=\"mdi:alert-circle-outline\" style=\"--mdc-icon-size:14px;color:var(--warning-color)\"></ha-icon> ' + (a.paused_until ? 'Paused · retrying' : 'Not reachable');\n              return (a.priced || 0) + ' of ' + (a.items_total || 0) + ' items' + (a.specials ? ' · ' + a.specials + ' on special' : '');\n            ]]]"
+        cover: "[[[\n              const a = entity.attributes;\n              if (a.working === false) return '<ha-icon icon=\"mdi:alert-circle-outline\" style=\"--mdc-icon-size:14px;color:var(--warning-color)\"></ha-icon> ' + (a.paused_until ? 'Paused · retrying' : 'Not reachable');\n              return (a.priced || 0) + ' of ' + (a.items_total || 0) + ' items' + (a.specials ? ' · ' + a.specials + ' on special' : '') + (a.sizes_adjusted ? ' · ' + a.sizes_adjusted + ' smaller pack' + (a.sizes_adjusted > 1 ? 's' : '') + ' scaled up' : '');\n            ]]]"
       styles:
         card:
         - padding: 14px

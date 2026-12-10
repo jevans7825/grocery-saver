@@ -40,6 +40,8 @@ def _store_desc(store: str) -> GSDescription:
             "items_total": d["items_total"],
             "specials": d["store_specials"].get(s, 0),
             "like_for_like_total": d["like_for_like"].get(s),
+            "shelf_total": d.get("store_shelf_totals", {}).get(s),
+            "sizes_adjusted": d.get("store_adjusted", {}).get(s, 0),
             "like_for_like_count": d["like_for_like_count"],
             "working": d["store_status"].get(s, {}).get("ok"),
             "error": d["store_status"].get(s, {}).get("error"),
