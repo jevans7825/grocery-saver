@@ -685,6 +685,26 @@ search_status = {
     "content": """{% set s = 'sensor.grocery_saver_search_results' %}{% set st = state_attr(s,'status') %}{% if st == 'searching' %}<ha-icon icon="mdi:loading"></ha-icon> Searching for <b>{{ state_attr(s,'query') }}</b>…{% elif st == 'done' and states(s)|int(0) == 0 %}No matches for <b>{{ state_attr(s,'query') }}</b>. Try fewer words.{% elif st == 'done' %}<small>{{ states(s) }} results, cheapest first. Tap: add to list · double-tap: add 2 · hold: watch price</small>{% endif %}{% for e in state_attr(s,'errors') or [] %}<br><small><ha-icon icon="mdi:alert-circle-outline"></ha-icon> {{ e }}</small>{% endfor %}""",
 }
 
+see_all_results = {
+    **pill("mdi:format-list-bulleted", "x", "none"), "entity": S + "search_results", "show_state": False,
+    "triggers_update": [S + "search_results"],
+    "name": "[[[ return 'See all ' + entity.state + ' results'; ]]]",
+    "tap_action": {"action": "navigate", "navigation_path": "/dashboard-groceries/search"},
+    "visibility": [{"condition": "numeric_state", "entity": S + "search_results", "above": 12}],
+}
+
+# Every search result (up to 60), opened from "See all results".
+search_view = {
+    "title": "Search results", "path": "search", "icon": "mdi:magnify", "type": "sections", "max_columns": 1,
+    "subview": True, "back_path": "/dashboard-groceries/groceries",
+    "sections": [{"type": "grid", "cards": [
+        {"type": "entities", "card_mod": {"style": f"ha-card {{ {CARD_BASE} }}"},
+         "entities": [{"entity": "text.grocery_saver_product_search", "name": "Search Woolworths, Coles, Aldi and IGA", "icon": "mdi:magnify"}]},
+        search_status,
+        *[search_row(n) for n in range(1, 61)],
+    ]}],
+}
+
 status_note = {
     "type": "markdown", "text_only": True,
     "content": """{% set ns = namespace(bad=[]) %}{% for k in ['woolworths','coles','aldi','iga'] %}{% set e = 'sensor.grocery_saver_' ~ k ~ '_total' %}{% if state_attr(e,'working') == false %}{% set ns.bad = ns.bad + [state_attr(e,'store')] %}{% endif %}{% endfor %}<small>{% if ns.bad %}<ha-icon icon="mdi:alert-circle-outline"></ha-icon> {{ ns.bad | join(', ') }} not reachable right now; showing last known prices. {% endif %}Online prices for each store's default location. Checked {{ relative_time(states.sensor.grocery_saver_cheapest_split_total.last_updated) }} ago.</small>""",
@@ -718,6 +738,7 @@ view = {
              "entities": [{"entity": "text.grocery_saver_product_search", "name": "Search Woolworths, Coles, Aldi and IGA", "icon": "mdi:magnify"}]},
             search_status,
             *[search_row(n) for n in range(1, 13)],
+            see_all_results,
         ]},
         {"type": "grid", "cards": [
             {"type": "heading", "heading": "Shopping list", "icon": "mdi:format-list-checks"},
@@ -912,6 +933,6 @@ shop_view_global = {
 
 if __name__ == "__main__":
     yaml.safe_dump(view, open(HERE / "grocery-view.yaml", "w"), sort_keys=False, allow_unicode=True, width=1000)
-    json.dump({"views": [view, receipts_view, fix_view]}, open(HERE / "grocery-dashboard.json", "w"), ensure_ascii=False)
+    json.dump({"views": [view, receipts_view, fix_view, search_view]}, open(HERE / "grocery-dashboard.json", "w"), ensure_ascii=False)
     json.dump({"title": "Shopping", "views": [shop_view]}, open(HERE / "shopping-dashboard.json", "w"), ensure_ascii=False)
     print("ok")

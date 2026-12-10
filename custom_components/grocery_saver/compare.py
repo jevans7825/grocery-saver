@@ -445,18 +445,18 @@ def list_name_for(product: Product) -> str:
     return name
 
 
-def rank_search(query: str, per_store: dict[str, list[Product]], limit: int = 12) -> list[Product]:
+def rank_search(query: str, per_store: dict[str, list[Product]], limit: int = 60) -> list[Product]:
     """Merge search results from every store: relevant ones first, cheapest first."""
     out: list[Product] = []
     for store, products in per_store.items():
-        good = [p for p in products[:15] if p.price and match_score(query, p.name) >= 1.0 - 1e-9]
+        good = [p for p in products[:30] if p.price and match_score(query, p.name) >= 1.0 - 1e-9]
         if not good:
             # Nothing has every word: show near misses that share the main words
             # (never results that only share a size like "1kg").
             words = [t for t in query_tokens(query) if not _is_size(t)]
             good = [p for p in products[:8] if p.price and words
                     and match_score(" ".join(words), p.name) >= 1.0 - 1e-9][:3]
-        out.extend(good[:6])
+        out.extend(good[:24])
     out.sort(key=lambda p: p.price)
     return out[:limit]
 

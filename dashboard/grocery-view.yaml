@@ -1369,6 +1369,32 @@ sections:
         - color: var(--primary-color)
         - align-self: center
         - --mdc-icon-size: 26px
+  - type: custom:button-card
+    icon: mdi:format-list-bulleted
+    name: '[[[ return ''See all '' + entity.state + '' results''; ]]]'
+    layout: icon_name
+    tap_action:
+      action: navigate
+      navigation_path: /dashboard-groceries/search
+    styles:
+      card:
+      - padding: 10px 14px
+      - border-radius: 999px
+      - border: 1px solid var(--divider-color)
+      - box-shadow: none
+      icon:
+      - width: 18px
+      name:
+      - font-size: 13px
+      - justify-self: start
+    entity: sensor.grocery_saver_search_results
+    show_state: false
+    triggers_update:
+    - sensor.grocery_saver_search_results
+    visibility:
+    - condition: numeric_state
+      entity: sensor.grocery_saver_search_results
+      above: 12
 - type: grid
   cards:
   - type: heading
