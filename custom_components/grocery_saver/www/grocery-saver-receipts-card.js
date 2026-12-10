@@ -7,8 +7,8 @@
   const esc = (s) =>
     String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const money = (n) => (n == null || isNaN(n) ? "" : "$" + Number(n).toFixed(2));
-  const COLOURS = { woolworths: "#178841", coles: "#e01a22", aldi: "#1d4fa3" };
-  const NAMES = { woolworths: "Woolies", coles: "Coles", aldi: "Aldi" };
+  const COLOURS = { woolworths: "#178841", coles: "#e01a22", aldi: "#1d4fa3", iga: "#e8590c" };
+  const NAMES = { woolworths: "Woolies", coles: "Coles", aldi: "Aldi", iga: "IGA" };
   const niceDate = (d) => {
     if (!d) return "";
     const dt = new Date(d + "T12:00:00");
@@ -229,7 +229,7 @@
         return rows.slice(0, 6).map((x) => `<div class="kv"><span>${esc(x.name)}</span><span>${money(x.total)}</span></div>
           ${bar(100 * x.total / mx, colourFn(x))}`).join("");
       };
-      const storeCol = (x) => { const k = x.name.toLowerCase(); return k.includes("aldi") ? COLOURS.aldi : k.includes("wool") ? COLOURS.woolworths : k.includes("coles") ? COLOURS.coles : "#6c757d"; };
+      const storeCol = (x) => { const k = x.name.toLowerCase(); return k.includes("aldi") ? COLOURS.aldi : k.includes("wool") ? COLOURS.woolworths : k.includes("coles") ? COLOURS.coles : /\biga\b/.test(k) ? COLOURS.iga : "#6c757d"; };
       return `<div class="ins">
         <div class="box">${budget}</div>
         ${m.saved ? `<div class="box"><div class="kv"><span>Shopping smart this month</span><b class="${m.saved >= 0 ? "good" : "bad"}">${m.saved >= 0 ? "saved " : "cost "}${money(Math.abs(m.saved))}</b></div>
@@ -253,7 +253,7 @@
       const mname = m ? new Date(m.month + "-15").toLocaleDateString(undefined, { month: "long" }) : "";
       const rows = s.receipts.map((r) => {
         const key = (r.store || "").toLowerCase().includes("aldi") ? "aldi" : (r.store || "").toLowerCase().includes("wool") ? "woolworths"
-          : (r.store || "").toLowerCase().includes("coles") ? "coles" : null;
+          : (r.store || "").toLowerCase().includes("coles") ? "coles" : /\biga\b/i.test(r.store || "") ? "iga" : null;
         let note = `${r.items} items`;
         const st = r.summary && Object.values(r.summary.stores || {});
         if (r.status === "failed") note = `<span class="bad">Couldn't read: ${esc(r.error || "")}</span>`;

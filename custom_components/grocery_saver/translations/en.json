@@ -9,12 +9,17 @@
           "stores": "Stores to compare",
           "cache_hours": "Re-check each item's price after",
           "update_minutes": "Check the list every",
-          "notify_service": "Phone alerts for new deals (notify service, e.g. mobile_app_my_phone)"
+          "notify_service": "Phone alerts for new deals (notify service, e.g. mobile_app_my_phone)",
+          "iga_store": "IGA store number"
+        },
+        "data_description": {
+          "iga_store": "IGA prices differ per store. 21776 is IGA Condell Park. Other stores' numbers are listed at igashop.com.au/api/storefront/stores (retailerStoreId)."
         }
       }
     },
     "error": {
-      "no_stores": "Pick at least one store."
+      "no_stores": "Pick at least one store.",
+      "bad_iga_store": "The IGA store number should be digits only, e.g. 21776."
     },
     "abort": {
       "already_configured": "That list is already set up."
@@ -29,13 +34,18 @@
           "stores": "Stores to compare",
           "cache_hours": "Re-check each item's price after",
           "update_minutes": "Check the list every",
-          "notify_service": "Phone alerts for new deals (notify service, e.g. mobile_app_my_phone)"
+          "notify_service": "Phone alerts for new deals (notify service, e.g. mobile_app_my_phone)",
+          "iga_store": "IGA store number"
+        },
+        "data_description": {
+          "iga_store": "IGA prices differ per store. 21776 is IGA Condell Park. Other stores' numbers are listed at igashop.com.au/api/storefront/stores (retailerStoreId)."
         }
       }
     },
     "error": {
       "no_stores": "Pick at least one store.",
-      "bad_notify": "That notify service doesn't exist."
+      "bad_notify": "That notify service doesn't exist.",
+      "bad_iga_store": "The IGA store number should be digits only, e.g. 21776."
     }
   },
   "services": {

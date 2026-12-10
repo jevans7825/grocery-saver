@@ -10,6 +10,7 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
+from .compare import STORE_NAMES
 from .const import DOMAIN, device_info
 from .lists import slug
 from .coordinator import GrocerySaverCoordinator
@@ -130,7 +131,7 @@ class WatchList(TodoListEntity):
     @property
     def todo_items(self) -> list[TodoItem]:
         rows = {r["item"].lower(): r for r in self.coordinator.watch_result.get("rows", [])}
-        names = {"woolworths": "Woolworths", "coles": "Coles", "aldi": "Aldi"}
+        names = STORE_NAMES
         items = []
         for w in self.coordinator.watch:
             best = (rows.get(w["summary"].lower()) or {}).get("best")

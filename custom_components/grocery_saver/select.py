@@ -102,7 +102,7 @@ class ShopAt(ListOrder):
 
     _attr_name = "Shopping at"
     _attr_icon = "mdi:store-marker-outline"
-    _attr_options = [ANY, "Aldi", "Woolworths", "Coles"]
+    _attr_options = [ANY, "Aldi", "Woolworths", "Coles", "IGA"]
 
     def __init__(self, coordinator: GrocerySaverCoordinator, entry: ConfigEntry) -> None:
         super().__init__(coordinator, entry)

@@ -22,7 +22,7 @@ from .compare import STORE_NAMES, ListItem, pick_product
 
 _LOGGER = logging.getLogger(__name__)
 
-STORE_KEYS = {"aldi": "aldi", "woolworths": "woolworths", "woolies": "woolworths", "coles": "coles"}
+STORE_KEYS = {"aldi": "aldi", "woolworths": "woolworths", "woolies": "woolworths", "coles": "coles", "iga": "iga"}
 
 PROMPT = """Read this supermarket receipt photo. Reply with JSON only (no prose, no code fences) in exactly this shape:
 {"store": "store name, e.g. Aldi, Woolworths, Coles, IGA", "date": "YYYY-MM-DD or null", "total": number,
@@ -47,7 +47,7 @@ def store_key(name: str | None) -> str | None:
     """Map a receipt's store name to one of our store keys (or None)."""
     low = (name or "").lower()
     for word, key in STORE_KEYS.items():
-        if word in low:
+        if re.search(rf"\b{word}\b", low):
             return key
     return None
 
@@ -132,8 +132,10 @@ def fix_date(value: str | None, today: Date) -> str:
     recent = swapped is not None and 0 <= (today - swapped).days <= 60
     if d > today:
         d = swapped if swapped and swapped <= today else today
-    elif (today - d).days > 60 and recent:
-        # A months-old receipt is less likely than a month/day mix-up of a recent one.
+    elif recent and ((today - d).days > 60 or ((today - d).days > 14 and (today - swapped).days <= 7)):
+        # A months-old receipt is less likely than a month/day mix-up of a recent
+        # one, and receipts are mostly scanned within days of shopping
+        # (10/12 read as 12 Oct when it's really 10 Dec, scanned the same day).
         d = swapped
     return d.isoformat()
 

@@ -9,7 +9,7 @@ from dataclasses import asdict, dataclass, field, replace
 import re
 from typing import Any
 
-STORE_NAMES = {"woolworths": "Woolworths", "coles": "Coles", "aldi": "Aldi"}
+STORE_NAMES = {"woolworths": "Woolworths", "coles": "Coles", "aldi": "Aldi", "iga": "IGA"}
 
 STOPWORDS = {"the", "a", "an", "of", "and", "for", "with", "pack", "x"}
 _UNITS = r"(ml|l|g|kg|pk|pack|ea|each)"
@@ -59,7 +59,7 @@ _QTY_PATTERNS = [
     re.compile(r"^(.+?)\s+[x×]\s*(\d{1,2})\s*$", re.I),  # "milk x2", "milk x 2"
     re.compile(r"^(.+?)\s*\((\d{1,2})\)\s*$"),  # "milk (2)"
 ]
-_PIN_RE = re.compile(r"\b(woolworths|woolies|coles|aldi)\s*[:=]\s*(\d+)", re.I)
+_PIN_RE = re.compile(r"\b(woolworths|woolies|coles|aldi|iga)\s*[:=]\s*(\d+)", re.I)
 
 
 def parse_item(summary: str, description: str | None = None, uid: str | None = None) -> ListItem:
@@ -410,7 +410,9 @@ def build_basket(
     }
 
 
-HOUSE_BRAND_WORDS = ("woolworths", "coles", "macro", "essentials", "homebrand", "smart buy")
+HOUSE_BRAND_WORDS = ("woolworths", "coles", "macro", "essentials", "homebrand", "smart buy",
+                     "community co", "black & gold", "black and gold")
+HOUSE_BRANDS_EXACT = ("iga", "iga signature", "signature")
 
 
 def list_name_for(product: Product) -> str:
@@ -423,10 +425,11 @@ def list_name_for(product: Product) -> str:
     """
     name = product.name.strip()
     brand = (product.brand or "").strip()
-    house = product.store == "aldi" or any(w in brand.lower() for w in HOUSE_BRAND_WORDS)
+    house = (product.store == "aldi" or any(w in brand.lower() for w in HOUSE_BRAND_WORDS)
+             or brand.lower() in HOUSE_BRANDS_EXACT)
     if not brand:
         first = name.split(" ", 1)[0].lower()
-        house = house or first in ("woolworths", "coles")
+        house = house or first in ("woolworths", "coles", "iga")
         brand = name.split(" ", 1)[0] if house else ""
     if house and brand and name.lower().startswith(brand.lower()):
         name = name[len(brand):].strip(" -")

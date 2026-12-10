@@ -7,9 +7,12 @@ CONF_STORES = "stores"
 CONF_CACHE_HOURS = "cache_hours"
 CONF_UPDATE_MINUTES = "update_minutes"
 CONF_NOTIFY = "notify_service"
+CONF_IGA_STORE = "iga_store"
 
 DEFAULT_TODO_ENTITY = "todo.shopping_list"
-DEFAULT_STORES = ["woolworths", "coles", "aldi"]
+DEFAULT_STORES = ["woolworths", "coles", "aldi", "iga"]
+# IGA prices differ per store. 21776 = IGA Condell Park (Simmat Ave), picked by Jayson.
+DEFAULT_IGA_STORE = "21776"
 DEFAULT_CACHE_HOURS = 12
 DEFAULT_UPDATE_MINUTES = 60
 

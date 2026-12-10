@@ -11,8 +11,9 @@ import yaml
 
 HERE = pathlib.Path(__file__).parent
 S = "sensor.grocery_saver_"
-STORES = [("woolworths", "Woolworths", "#178841", "W"), ("coles", "Coles", "#e01a22", "C"), ("aldi", "Aldi", "#1d4fa3", "A")]
-COLOURS_JS = "{Woolworths:'#178841',Coles:'#e01a22',Aldi:'#1d4fa3'}"
+STORES = [("woolworths", "Woolworths", "#178841", "W"), ("coles", "Coles", "#e01a22", "C"), ("aldi", "Aldi", "#1d4fa3", "A"),
+          ("iga", "IGA", "#e8590c", "I")]
+COLOURS_JS = "{Woolworths:'#178841',Coles:'#e01a22',Aldi:'#1d4fa3',IGA:'#e8590c'}"
 
 CARD_BASE = "border-radius: 18px; border: 1px solid var(--divider-color); box-shadow: none;"
 
@@ -165,7 +166,7 @@ def deal_row(n):
         "custom_fields": {
             "img": f"""[[[ const d = {d}; return d.image ? '<img src="' + d.image + '" style="width:56px;height:56px;object-fit:contain;background:#fff;border-radius:12px;display:block">' : ''; ]]]""",
             "title": f"[[[ const d = {d}; return d.item || ''; ]]]",
-            "meta": f"""[[[ const d = {d}; const n = {{woolworths:'Woolworths',coles:'Coles',aldi:'Aldi'}}[d.store] || d.store;
+            "meta": f"""[[[ const d = {d}; const n = {{woolworths:'Woolworths',coles:'Coles',aldi:'Aldi',iga:'IGA'}}[d.store] || d.store;
               const c = ({COLOURS_JS})[n] || 'inherit';
               const icon = d.verdict === 'great' ? '<ha-icon icon="mdi:fire" style="--mdc-icon-size:13px;color:#e8590c"></ha-icon> ' : '<ha-icon icon="mdi:check-decagram" style="--mdc-icon-size:13px;color:#2f9e44"></ha-icon> ';
               return '<span style="color:' + c + ';font-weight:600">' + n + '</span><br>' + icon + (d.reason || ''); ]]]""",
@@ -230,7 +231,7 @@ fix_note = {
 
 watch_note = {
     "type": "markdown", "text_only": True,
-    "content": """{% set a = states.sensor.grocery_saver_watch_list_deals.attributes if states.sensor.grocery_saver_watch_list_deals else {} %}<small>{% if a.pending %}<ha-icon icon="mdi:timer-sand"></ha-icon> On special, still learning the usual price: {{ a.pending | join(', ') }}<br>{% endif %}{% for f in (a.fake or [])[:5] %}<ha-icon icon="mdi:alert-outline" style="color:#e67700"></ha-icon> {{ f.item }} at {{ {'woolworths':'Woolworths','coles':'Coles','aldi':'Aldi'}.get(f.store, f.store) }}: {{ f.reason }}<br>{% endfor %}A deal only counts when the price is below what it usually costs over 90 days, so fake "specials" don't fool you.</small>""",
+    "content": """{% set a = states.sensor.grocery_saver_watch_list_deals.attributes if states.sensor.grocery_saver_watch_list_deals else {} %}<small>{% if a.pending %}<ha-icon icon="mdi:timer-sand"></ha-icon> On special, still learning the usual price: {{ a.pending | join(', ') }}<br>{% endif %}{% for f in (a.fake or [])[:5] %}<ha-icon icon="mdi:alert-outline" style="color:#e67700"></ha-icon> {{ f.item }} at {{ {'woolworths':'Woolworths','coles':'Coles','aldi':'Aldi','iga':'IGA'}.get(f.store, f.store) }}: {{ f.reason }}<br>{% endfor %}A deal only counts when the price is below what it usually costs over 90 days, so fake "specials" don't fool you.</small>""",
 }
 
 
@@ -278,7 +279,7 @@ def watch_row(n):
               return t; ]]]""",
             "price": f"[[[ const r = {r}; return r.price != null ? '$' + Number(r.price).toFixed(2) : ''; ]]]",
             "others": f"""[[[ const r = {r}; const p = r.prices || {{}};
-              const L = {{woolworths:['W','#178841'], coles:['C','#e01a22'], aldi:['A','#1d4fa3']}};
+              const L = {{woolworths:['W','#178841'], coles:['C','#e01a22'], aldi:['A','#1d4fa3'], iga:['I','#e8590c']}};
               return Object.keys(L).filter(k => p[k] != null).map(k =>
                 '<span style="color:' + L[k][1] + ';font-weight:700">' + L[k][0] + '</span> ' + Number(p[k]).toFixed(2)).join('&nbsp; '); ]]]""",
         },
@@ -586,7 +587,7 @@ where_to_buy = {
     "type": "markdown", **MD_STYLE,
     "content": VERDICT_ICON + """
 {% set by = state_attr('sensor.grocery_saver_cheapest_split_total','split_by_store') or {} %}
-{% set col = {'Woolworths':'#178841','Coles':'#e01a22','Aldi':'#1d4fa3'} %}
+{% set col = {'Woolworths':'#178841','Coles':'#e01a22','Aldi':'#1d4fa3','IGA':'#e8590c'} %}
 {% for store, items in by.items() %}
 <h3><font color="{{ col.get(store, '') }}">●</font> {{ store }} <small>· {{ items|count }} item{{ 's' if items|count != 1 }} · ${{ '%.2f' | format(items | sum(attribute='line')) }}</small></h3>
 <table>
@@ -604,7 +605,7 @@ comparison = {
     "type": "markdown", **MD_STYLE,
     "content": VERDICT_ICON + """
 {% set rows = state_attr('sensor.grocery_saver_items_to_buy','rows') or [] %}
-{% set stores = [('woolworths','Woolies'),('coles','Coles'),('aldi','Aldi')] %}
+{% set stores = [('woolworths','Woolies'),('coles','Coles'),('aldi','Aldi'),('iga','IGA')] %}
 {% if rows %}
 <table>
 <tr><th>Item</th>{% for k,n in stores %}<th>{{ n }}</th>{% endfor %}<th>Gap</th></tr>
@@ -625,7 +626,7 @@ specials = {
 {% set a = 'sensor.grocery_saver_items_to_buy' %}
 {% set sp = state_attr(a,'specials') or [] %}
 {% set fk = state_attr(a,'fake_specials') or [] %}
-{% set names = {'woolworths':'Woolworths','coles':'Coles','aldi':'Aldi'} %}
+{% set names = {'woolworths':'Woolworths','coles':'Coles','aldi':'Aldi','iga':'IGA'} %}
 {% set real = sp | selectattr('verdict','in',['great','good']) | list %}
 {% set new = sp | selectattr('verdict','eq','new') | list %}
 {% if real or fk %}
@@ -650,7 +651,7 @@ search_status = {
 
 status_note = {
     "type": "markdown", "text_only": True,
-    "content": """{% set ns = namespace(bad=[]) %}{% for k in ['woolworths','coles','aldi'] %}{% set e = 'sensor.grocery_saver_' ~ k ~ '_total' %}{% if state_attr(e,'working') == false %}{% set ns.bad = ns.bad + [state_attr(e,'store')] %}{% endif %}{% endfor %}<small>{% if ns.bad %}<ha-icon icon="mdi:alert-circle-outline"></ha-icon> {{ ns.bad | join(', ') }} not reachable right now; showing last known prices. {% endif %}Online prices for each store's default location. Checked {{ relative_time(states.sensor.grocery_saver_cheapest_split_total.last_updated) }} ago.</small>""",
+    "content": """{% set ns = namespace(bad=[]) %}{% for k in ['woolworths','coles','aldi','iga'] %}{% set e = 'sensor.grocery_saver_' ~ k ~ '_total' %}{% if state_attr(e,'working') == false %}{% set ns.bad = ns.bad + [state_attr(e,'store')] %}{% endif %}{% endfor %}<small>{% if ns.bad %}<ha-icon icon="mdi:alert-circle-outline"></ha-icon> {{ ns.bad | join(', ') }} not reachable right now; showing last known prices. {% endif %}Online prices for each store's default location. Checked {{ relative_time(states.sensor.grocery_saver_cheapest_split_total.last_updated) }} ago.</small>""",
 }
 
 _unused_refresh_chip = {
@@ -666,7 +667,7 @@ view = {
     "sections": [
         {"type": "grid", "cards": [
             hero,
-            {"type": "grid", "columns": 3, "square": False, "cards": [store_card(*s) for s in STORES]},
+            {"type": "grid", "columns": 2, "square": False, "cards": [store_card(*s) for s in STORES]},
             {"type": "grid", "columns": 2, "square": False, "cards": [
                 pill("mdi:refresh", "Refresh prices", "grocery_saver.refresh"),
                 {**pill("mdi:receipt-text-outline", "Receipts", "none"),
@@ -678,7 +679,7 @@ view = {
             {"type": "heading", "heading": "Find a product", "icon": "mdi:magnify",
              "badges": []},
             {"type": "entities", "card_mod": {"style": f"ha-card {{ {CARD_BASE} }}"},
-             "entities": [{"entity": "text.grocery_saver_product_search", "name": "Search Woolworths, Coles and Aldi", "icon": "mdi:magnify"}]},
+             "entities": [{"entity": "text.grocery_saver_product_search", "name": "Search Woolworths, Coles, Aldi and IGA", "icon": "mdi:magnify"}]},
             search_status,
             *[search_row(n) for n in range(1, 13)],
         ]},
@@ -836,9 +837,10 @@ shop_view_global = {
     "sections": [{"type": "grid", "cards": [
         list_chips,
         shop_head,
-        {"type": "grid", "columns": 4, "square": False, "cards": [
+        {"type": "grid", "columns": 5, "square": False, "cards": [
             store_chip("Any", "Any store", "#495057"), store_chip("Aldi", "Aldi", "#1d4fa3"),
-            store_chip("Woolies", "Woolworths", "#178841"), store_chip("Coles", "Coles", "#e01a22")]},
+            store_chip("Woolies", "Woolworths", "#178841"), store_chip("Coles", "Coles", "#e01a22"),
+            store_chip("IGA", "IGA", "#e8590c")]},
         *[shop_row(n) for n in range(1, 61)],
         shop_elsewhere,
         {"type": "grid", "columns": 2, "square": False, "cards": [

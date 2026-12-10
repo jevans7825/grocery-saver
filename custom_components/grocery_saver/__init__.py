@@ -1,4 +1,4 @@
-"""Grocery Saver: price your Home Assistant shopping list at Woolworths, Coles and Aldi."""
+"""Grocery Saver: price your Home Assistant shopping list at Woolworths, Coles, Aldi and IGA."""
 
 from __future__ import annotations
 
@@ -11,7 +11,9 @@ from homeassistant.exceptions import ServiceValidationError
 import homeassistant.helpers.config_validation as cv
 from homeassistant.helpers.event import async_track_time_change
 
-from .const import DOMAIN, SERVICE_ADD_RESULT, SERVICE_REFRESH, SERVICE_SEARCH
+from .const import (
+    CONF_IGA_STORE, CONF_STORES, DEFAULT_IGA_STORE, DOMAIN, SERVICE_ADD_RESULT, SERVICE_REFRESH, SERVICE_SEARCH,
+)
 from .coordinator import GrocerySaverCoordinator
 from .recipe_api import async_setup_recipes
 from .shop_api import async_register_shop_card, async_setup_shop_commands
@@ -84,7 +86,7 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
         DOMAIN, "add_item", _add_item,
         schema=vol.Schema({vol.Required("item"): cv.string,
                            vol.Optional("qty", default=1): vol.All(vol.Coerce(int), vol.Range(min=1, max=99)),
-                           vol.Optional("store"): vol.In(["woolworths", "coles", "aldi"]),
+                           vol.Optional("store"): vol.In(["woolworths", "coles", "aldi", "iga"]),
                            vol.Optional("product_id"): cv.string}),
         supports_response=SupportsResponse.OPTIONAL,
     )
@@ -199,6 +201,20 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     entry.async_on_unload(async_track_time_change(hass, _nightly, hour=3, minute=17, second=0))
     if coordinator.watch and not coordinator.watch_result.get("last_run"):
         entry.async_create_background_task(hass, coordinator.async_price_watch(), f"{DOMAIN} first watch run")
+    return True
+
+
+async def async_migrate_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
+    """1.1 -> 1.2: IGA added as a fourth store, priced at the chosen IGA."""
+    if entry.version > 1:
+        return False
+    if entry.minor_version < 2:
+        data, options = dict(entry.data), dict(entry.options)
+        for d in (data, options):
+            if CONF_STORES in d and "iga" not in d[CONF_STORES]:
+                d[CONF_STORES] = [*d[CONF_STORES], "iga"]
+        data.setdefault(CONF_IGA_STORE, DEFAULT_IGA_STORE)
+        hass.config_entries.async_update_entry(entry, data=data, options=options, minor_version=2)
     return True
 
 
