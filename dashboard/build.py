@@ -708,7 +708,7 @@ _unused_refresh_chip = {
 
 
 view = {
-    "title": "List", "path": "groceries", "icon": "mdi:cart-percent", "type": "sections", "max_columns": 3,
+    "title": "List", "path": "groceries", "type": "sections", "max_columns": 3,
     "sections": [
         {"type": "grid", "cards": [
             hero,
@@ -739,7 +739,7 @@ view = {
 
 # Search gets its own tab with room for every result (up to 60).
 search_view = {
-    "title": "Search", "path": "search", "icon": "mdi:magnify", "type": "sections", "max_columns": 1,
+    "title": "Search", "path": "search", "type": "sections", "max_columns": 1,
     "sections": [{"type": "grid", "cards": [
         {"type": "heading", "heading": "Find a product", "icon": "mdi:magnify"},
         {"type": "entities", "card_mod": {"style": f"ha-card {{ {CARD_BASE} }}"},
@@ -751,12 +751,12 @@ search_view = {
 
 # The whole watch list is one card (fast to load, sort and filter built in).
 watch_view = {
-    "title": "Watch", "path": "watch", "icon": "mdi:tag-heart-outline", "type": "sections", "max_columns": 1,
+    "title": "Watch", "path": "watch", "type": "sections", "max_columns": 1,
     "sections": [{"type": "grid", "cards": [{"type": "custom:grocery-saver-watch-card"}, watch_note]}],
 }
 
 compare_view = {
-    "title": "Compare", "path": "compare", "icon": "mdi:compare-horizontal", "type": "sections", "max_columns": 2,
+    "title": "Compare", "path": "compare", "type": "sections", "max_columns": 2,
     "sections": [
         {"type": "grid", "cards": [{"type": "heading", "heading": "Price comparison", "icon": "mdi:compare-horizontal"}, comparison]},
         {"type": "grid", "cards": [{"type": "heading", "heading": "Specials check", "icon": "mdi:tag-check-outline"}, specials]},
@@ -773,7 +773,7 @@ compare_view = {
 }
 
 receipts_view = {
-    "title": "Receipts", "path": "receipts", "icon": "mdi:receipt-text-outline", "type": "panel",
+    "title": "Receipts", "path": "receipts", "type": "panel",
     "cards": [{"type": "custom:grocery-saver-receipts-card"}],
 }
 
