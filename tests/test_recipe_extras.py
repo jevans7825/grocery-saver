@@ -248,9 +248,30 @@ async def test_plan_budget_service(hass):
         book.save({"name": "Curry", "category": "Dinner", "servings": 4, "ingredients": ["1kg chicken thighs", "2 onions"]})
         book.save({"name": "Bolognese", "category": "Dinner", "servings": 4, "ingredients": ["500g beef mince", "1 onion"]})
         res = await hass.services.async_call("grocery_saver", "meal_plan_budget", {"budget": 200, "people": 4,
-                                             "start": "2026-12-14"}, blocking=True, return_response=True)
+                                             "start": "2026-12-14", "days": 7}, blocking=True, return_response=True)
         assert len(res["picked"]) == 7 and 0 < res["total"] <= 200
         assert {p["name"] for p in res["picked"]} == {"Curry", "Bolognese"}
         week = X.plan_range(book, "2026-12-14")
         assert week[0]["meals"]["Dinner"]["cost"] is not None
         await hass.async_block_till_done(wait_background_tasks=True)
+
+
+async def test_plan_budget_days(hass):
+    import pytest
+
+    from custom_components.grocery_saver.recipes import RecipeError
+
+    book = RecipeBook(hass)
+    for name in ["A", "B", "C", "D", "E"]:
+        book.save({"name": name, "category": "Dinner", "servings": 4, "ingredients": ["1 thing"]})
+
+    async def cost_fn(recipe, serves):
+        return {"total": 10.0, "unpriced": 0}
+
+    res = await X.plan_budget(book, None, "2026-12-16", 50, 3, days=4, rng=random.Random(2), cost_fn=cost_fn)
+    assert len(res["picked"]) == 4 and res["days"] == 4 and book.budget["days"] == 4
+    assert [p["date"] for p in res["picked"]] == ["2026-12-16", "2026-12-17", "2026-12-18", "2026-12-19"]
+    assert "Dinner" not in X.plan_range(book, "2026-12-15", 1)[0]["meals"]
+    with pytest.raises(RecipeError):
+        await X.plan_budget(book, None, "2026-12-16", 50, 3, days=15, cost_fn=cost_fn)
+    await hass.async_block_till_done()

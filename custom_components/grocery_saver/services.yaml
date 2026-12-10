@@ -264,6 +264,12 @@ meal_plan_budget:
       example: "2026-12-14"
       selector:
         date:
+    days:
+      default: 7
+      selector:
+        number:
+          min: 1
+          max: 14
     meals:
       default: dinner
       selector:

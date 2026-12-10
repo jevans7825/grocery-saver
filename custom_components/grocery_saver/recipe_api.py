@@ -423,7 +423,7 @@ def _register_services(hass: HomeAssistant) -> None:
         start = call.data.get("start") or (today - timedelta(days=today.weekday())).isoformat()
         try:
             return await X.plan_budget(book, _coord_or_none(hass), str(start), call.data["budget"], call.data["people"],
-                                       7, call.data["meals"], call.data["keep"])
+                                       call.data["days"], call.data["meals"], call.data["keep"])
         except RecipeError as err:
             raise ServiceValidationError(str(err)) from err
 
@@ -432,6 +432,7 @@ def _register_services(hass: HomeAssistant) -> None:
         schema=vol.Schema({vol.Required("budget"): vol.All(vol.Coerce(float), vol.Range(min=1)),
                            vol.Required("people"): vol.All(vol.Coerce(int), vol.Range(min=1, max=20)),
                            vol.Optional("start"): cv.string,
+                           vol.Optional("days", default=7): vol.All(vol.Coerce(int), vol.Range(min=1, max=14)),
                            vol.Optional("meals", default="dinner"): vol.In(list(X.BUDGET_MEALS)),
                            vol.Optional("keep", default=True): cv.boolean}),
         supports_response=SupportsResponse.OPTIONAL)
