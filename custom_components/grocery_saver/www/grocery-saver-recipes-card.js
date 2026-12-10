@@ -12,6 +12,12 @@
   const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
   const monday = (d) => { const x = new Date(d); x.setHours(12, 0, 0, 0); x.setDate(x.getDate() - ((x.getDay() + 6) % 7)); return x; };
   const addDays = (d, n) => { const x = new Date(d); x.setDate(x.getDate() + n); return x; };
+  const inWeek = (d, wk) => !!d && d >= wk && d <= iso(addDays(new Date(wk + "T12:00"), 6));
+  const budgetSpan = (from, days) => {
+    const a = new Date(from + "T12:00"), b = addDays(a, days - 1);
+    const f = (x) => x.toLocaleDateString(undefined, { weekday: "short", day: "numeric" });
+    return days === 1 ? f(a) : `${f(a)} – ${f(b)}`;
+  };
   const money = (n) => (n == null ? "" : `$${Number(n).toFixed(2)}`);
   const stars = (n, attr) => [1, 2, 3, 4, 5].map((i) => `<span class="star ${i <= (n || 0) ? "on" : ""}" ${attr ? `${attr}="${i}"` : ""}>★</span>`).join("");
   const MEALS = [["Breakfast", "🥞"], ["Lunch", "🥪"], ["Dinner", "🍲"]];
@@ -182,7 +188,7 @@
         making: false, made: null, have: null,
         weekStart: iso(monday(new Date())), plan: null, planBusy: false, picker: null, pickFilter: "",
         takeaway: null, takeawayEdit: false, taEditId: null, orderFor: null,
-        budgetForm: false, budgetBusy: false, budgetResult: null, budgetSaved: null, budgetDraft: null, groceryBudget: 0, budgetPeople: null,
+        budgetForm: false, budgetBusy: false, budgetResult: null, budgetSaved: null, budgetDraft: null, budgetDays: null, groceryBudget: 0, budgetPeople: null,
         weekList: null, cost: null, costing: false, cookedForm: false, planForm: false, scanning: false,
         cook: null, timers: [],
       };
@@ -578,7 +584,17 @@
         people: this.s.budgetPeople || b.people || 4,
         meals: b.meals || "dinner",
         keep: b.keep !== undefined ? b.keep : true,
+        days: this.s.budgetDays || b.days || 7,
+        // this week: from today; another week: from its Monday
+        from: (this.s.budgetDraft && this.s.budgetDraft.from) || (this.s.weekStart === iso(monday(new Date())) ? iso(new Date()) : this.s.weekStart),
       };
+    }
+
+    saveBudgetDraft() {
+      // keep what's typed while a −/+ re-renders the form
+      const v = (n) => this.shadowRoot.querySelector(`[name="${n}"]`);
+      this.s.budgetDraft = { budget: Number(v("bud-amount").value) || "", keep: v("bud-keep").checked, meals: v("bud-meals").value,
+        from: v("bud-from").value || null };
     }
 
     async planBudget() {
@@ -587,11 +603,14 @@
       const people = Number(this.s.budgetPeople || this.budgetDefaults().people);
       const meals = root.querySelector('[name="bud-meals"]').value;
       const keep = root.querySelector('[name="bud-keep"]').checked;
+      const start = root.querySelector('[name="bud-from"]').value || this.s.weekStart;
+      const days = Number(this.s.budgetDays || this.budgetDefaults().days);
       if (!(budget > 0)) return this.toast("Type a budget first, like 150");
       this.set({ budgetBusy: true, budgetResult: null, picker: null, orderFor: null });
       try {
-        const r = await this.ws("plan_budget", { start: this.s.weekStart, budget, people, meals, keep });
+        const r = await this.ws("plan_budget", { start, days, budget, people, meals, keep });
         this.s.budgetForm = false;
+        this.s.weekStart = iso(monday(new Date(start + "T12:00")));
         this.s.budgetDraft = null;
         this.s.budgetResult = r;
         this.s.budgetBusy = false;
@@ -604,18 +623,21 @@
       if (s.budgetForm) {
         const d = this.budgetDefaults();
         const people = s.budgetPeople || d.people;
-        return `<div class="box"><h3>💰 Plan the week to a budget</h3>
-          <div class="row bud-row"><label>Budget for the week<div class="money-in"><span>$</span><input name="bud-amount" type="number" inputmode="decimal" min="1" step="1" value="${esc(d.budget)}" placeholder="150"></div></label>
+        return `<div class="box"><h3>💰 Plan meals to a budget</h3>
+          <div class="row bud-row"><label>Budget<div class="money-in"><span>$</span><input name="bud-amount" type="number" inputmode="decimal" min="1" step="1" value="${esc(d.budget)}" placeholder="150"></div></label>
           <label>People<div class="serv"><button data-bud-people="-1">−</button><b>${people}</b><button data-bud-people="1">+</button></div></label></div>
+          <div class="row bud-row" style="margin-top:10px"><label>Starting<input type="date" name="bud-from" value="${esc(d.from)}"></label>
+          <label>Days<div class="serv"><button data-bud-days="-1">−</button><b>${d.days}</b><button data-bud-days="1">+</button></div></label>
+          <span class="sub" style="padding-bottom:6px">${esc(budgetSpan(d.from, d.days))}</span></div>
           <div class="row" style="margin-top:10px"><select name="bud-meals">${[["dinner", "Dinners"], ["lunch_dinner", "Lunches and dinners"], ["all", "Breakfast, lunch and dinner"]].map(([v, l]) => `<option value="${v}" ${v === d.meals ? "selected" : ""}>${l}</option>`).join("")}</select></div>
           <label class="toggle"><input type="checkbox" name="bud-keep" ${d.keep ? "checked" : ""}> Keep meals already planned (their cost counts)</label>
-          <div class="hint">Picks from your saved recipes, sized for ${people} ${people === 1 ? "person" : "people"}, priced at the cheapest store. Takeaway nights and notes stay as they are.${s.groceryBudget && !s.budgetSaved ? ` Started from your weekly grocery budget.` : ""}</div>
-          <div class="actions"><button class="btn" data-bud-go ${s.budgetBusy ? "disabled" : ""}>${s.budgetBusy ? '<span class="spin"></span> Pricing recipes…' : "Plan my week"}</button>
+          <div class="hint">Plans ${d.days} day${d.days === 1 ? "" : "s"}. Picks from your saved recipes, sized for ${people} ${people === 1 ? "person" : "people"}, priced at the cheapest store. Takeaway nights and notes stay as they are.${s.groceryBudget && !s.budgetSaved ? ` Started from your weekly grocery budget.` : ""}</div>
+          <div class="actions"><button class="btn" data-bud-go ${s.budgetBusy ? "disabled" : ""}>${s.budgetBusy ? '<span class="spin"></span> Pricing recipes…' : "Plan meals"}</button>
           <button class="btn ghost" data-bud-cancel ${s.budgetBusy ? "disabled" : ""}>Cancel</button></div>
           ${s.budgetBusy ? '<div class="hint">Checking prices can take a minute the first time. After that it\'s quick.</div>' : ""}</div>`;
       }
       const r = s.budgetResult;
-      if (!r || r.start !== s.weekStart) return "";
+      if (!r || !inWeek(r.start, s.weekStart)) return "";
       const day = (x) => new Date(x.date + "T12:00").toLocaleDateString(undefined, { weekday: "short" });
       const rows = [...(r.kept || []), ...(r.picked || [])].sort((a, b) => (a.date + a.meal).localeCompare(b.date + b.meal));
       const pct = Math.min(100, Math.round((r.total / r.budget) * 100));
@@ -623,7 +645,7 @@
       if (r.skipped) notes.push(`${r.skipped} takeaway or note ${r.skipped === 1 ? "night" : "nights"} left out`);
       if (r.unpriced) notes.push(`${r.unpriced} ingredient${r.unpriced === 1 ? "" : "s"} couldn't be priced`);
       if (r.open > r.picked.length) notes.push(`${r.open - r.picked.length} meal${r.open - r.picked.length === 1 ? "" : "s"} left empty (not enough recipes for that meal)`);
-      return `<div class="box"><h3>${r.over ? "⚠️" : "✅"} ${rows.length} meal${rows.length === 1 ? "" : "s"} for ${r.people}: ${money(r.total)} of ${money(r.budget)}</h3>
+      return `<div class="box"><h3>${r.over ? "⚠️" : "✅"} ${rows.length} meal${rows.length === 1 ? "" : "s"} for ${r.people}${r.days ? `, ${esc(budgetSpan(r.start, r.days))}` : ""}: ${money(r.total)} of ${money(r.budget)}</h3>
         <div class="bud-bar ${r.over ? "over" : ""}"><span style="width:${pct}%"></span></div>
         <div class="sub" style="margin:6px 0 8px">${r.over ? `${money(-r.left)} over. Your cheapest recipes still add up to more than the budget. Try fewer meals, or add some cheaper recipes.` : `${money(r.left)} to spare`}</div>
         ${rows.map((x) => `<div class="cost-row"><span>${day(x)} ${x.meal === "Dinner" ? "" : `${x.meal.toLowerCase()} `}· ${esc(x.name)}${x.kept ? ' <span class="sub">(kept)</span>' : ""}</span><span>${x.cost == null ? "?" : money(x.cost)}</span></div>`).join("")}
@@ -1005,8 +1027,8 @@
       const planned = s.plan.flatMap((d) => Object.values(d.meals)).filter((m) => m.recipe_id);
       const costed = planned.filter((m) => m.cost != null);
       const weekTotal = costed.reduce((a, m) => a + m.cost, 0);
-      const target = s.budgetSaved && s.budgetSaved.start === s.weekStart ? s.budgetSaved.budget : 0;
-      const weekCost = costed.length && !s.budgetForm && !(s.budgetResult && s.budgetResult.start === s.weekStart)
+      const target = s.budgetSaved && s.budgetSaved.start === s.weekStart && (s.budgetSaved.days || 7) === 7 ? s.budgetSaved.budget : 0;
+      const weekCost = costed.length && !s.budgetForm && !(s.budgetResult && inWeek(s.budgetResult.start, s.weekStart))
         ? `<div class="week-cost ${target && weekTotal > target ? "over" : ""}">💰 Planned meals ≈ <b>${money(weekTotal)}</b>${target ? ` of ${money(target)} budget` : ""}${costed.length < planned.length ? ` <span class="sub">(${planned.length - costed.length} not priced yet)</span>` : ""}</div>` : "";
       const week = s.weekList ? `<div class="box"><h3>🛒 This week's shopping</h3>
           ${s.weekList.map((x, i) => `<div class="ing ${x.include ? "" : "off"}" data-week-ing="${i}"><input type="checkbox" ${x.include ? "checked" : ""} tabindex="-1">
@@ -1208,12 +1230,13 @@
       on("[data-bud-close]", () => this.set({ budgetResult: null }));
       on("[data-bud-again]", () => this.set({ budgetForm: true, budgetResult: null }));
       on("[data-bud-go]", () => this.planBudget());
+      on("[data-bud-days]", (el) => {
+        this.saveBudgetDraft();
+        this.set({ budgetDays: Math.max(1, Math.min(14, this.budgetDefaults().days + Number(el.dataset.budDays))) });
+      });
+      on('[name="bud-from"]', () => { this.saveBudgetDraft(); this.render(); }, "change");
       on("[data-bud-people]", (el) => {
-        const amount = this.shadowRoot.querySelector('[name="bud-amount"]');
-        const keep = this.shadowRoot.querySelector('[name="bud-keep"]');
-        const meals = this.shadowRoot.querySelector('[name="bud-meals"]');
-        // keep what's typed while the people count re-renders the form
-        this.s.budgetDraft = { budget: Number(amount.value) || "", keep: keep.checked, meals: meals.value };
+        this.saveBudgetDraft();
         this.set({ budgetPeople: Math.max(1, Math.min(20, this.budgetDefaults().people + Number(el.dataset.budPeople))) });
       });
       on("[data-week-list]", () => this.weekToList());

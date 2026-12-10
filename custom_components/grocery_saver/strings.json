@@ -353,6 +353,10 @@
           "name": "Week starting",
           "description": "First day (default this Monday)."
         },
+        "days": {
+          "name": "Days",
+          "description": "How many days to plan (1 to 14, default 7)."
+        },
         "meals": {
           "name": "Meals",
           "description": "dinner, lunch_dinner or all."

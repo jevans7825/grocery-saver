@@ -279,6 +279,9 @@ async def plan_budget(book: RecipeBook, coordinator, start: str, budget: float, 
         raise RecipeError("Give a weekly budget above $0")
     if not 1 <= people <= 20:
         raise RecipeError("People must be between 1 and 20")
+    days = int(days)
+    if not 1 <= days <= 14:
+        raise RecipeError("Plan between 1 and 14 days")
     meal_list = BUDGET_MEALS.get(meals, BUDGET_MEALS["dinner"])
     first = date.fromisoformat(_day(start))
     today = dt_util.now().date()
@@ -387,12 +390,12 @@ async def plan_budget(book: RecipeBook, coordinator, start: str, budget: float, 
                                                           "budget": True}
     total = round(kept_total + sum(c["cost"] for c in chosen), 2)
     result = {
-        "start": first.isoformat(), "budget": budget, "people": people, "meals": meals, "keep": keep,
+        "start": first.isoformat(), "days": days, "budget": budget, "people": people, "meals": meals, "keep": keep,
         "total": total, "left": round(budget - total, 2), "over": total > budget + 0.005,
         "picked": chosen, "kept": kept_rows, "skipped": skipped, "open": len(open_slots),
         "unpriced": sum(c["unpriced"] for c in chosen), "at": time.time(),
     }
-    book.budget = {k: result[k] for k in ("start", "budget", "people", "meals", "keep", "total", "left", "over", "at")}
+    book.budget = {k: result[k] for k in ("start", "days", "budget", "people", "meals", "keep", "total", "left", "over", "at")}
     book._save()
     return result
 
