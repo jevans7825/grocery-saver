@@ -706,7 +706,7 @@ view = {
                 pill("mdi:refresh", "Check now", "grocery_saver.refresh_watch"),
             ]},
             *[{**watch_row(n), "visibility": [{"condition": "numeric_state", "entity": "todo.grocery_saver_watch_list", "above": n - 0.5}]}
-              for n in range(1, 41)],
+              for n in range(1, 121)],
             watch_note,
         ]},
         {"type": "grid", "cards": [{"type": "heading", "heading": "Where to buy", "icon": "mdi:store-marker-outline"}, where_to_buy]},
