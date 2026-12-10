@@ -229,9 +229,6 @@ fix_note = {
 }
 
 
-FIX_POPUP = {"type": "vertical-stack", "cards": [fix_note, *[fix_row(n) for n in range(1, 16)]]}
-
-
 watch_note = {
     "type": "markdown", "text_only": True,
     "content": """{% set a = states.sensor.grocery_saver_watch_list_deals.attributes if states.sensor.grocery_saver_watch_list_deals else {} %}<small>{% if a.pending %}<ha-icon icon="mdi:timer-sand"></ha-icon> On special, still learning the usual price: {{ a.pending | join(', ') }}<br>{% endif %}{% for f in (a.fake or [])[:5] %}<ha-icon icon="mdi:alert-outline" style="color:#e67700"></ha-icon> {{ f.item }} at {{ {'woolworths':'Woolworths','coles':'Coles','aldi':'Aldi','iga':'IGA'}.get(f.store, f.store) }}: {{ f.reason }}<br>{% endfor %}A deal only counts when the price is below what it usually costs over 90 days, so fake "specials" don't fool you.</small>""",
@@ -263,14 +260,12 @@ def watch_row(n):
         "hold_action": {"action": "perform-action", "perform_action": "grocery_saver.watch_remove", "haptic": "warning",
                         "data": {"item": f"[[[ const r = {r}; return r.uid; ]]]"},
                         "confirmation": {"text": f"[[[ const r = {r}; return 'Stop watching ' + r.item + '?'; ]]]"}},
-        # Double-tap: load that item's products at every store and show them in a pop-up right here.
+        # Double-tap: load that item's products at every store and open the "Pick the product" page.
         "double_tap_action": {"action": "fire-dom-event", "haptic": "light", "browser_mod": {
             "service": "browser_mod.sequence", "data": {"sequence": [
                 {"service": "select.select_option",
                  "data": {"entity_id": "select.grocery_saver_fix_a_match", "option": f"[[[ const r = {r}; return r.summary || r.item; ]]]"}},
-                {"service": "browser_mod.popup", "data": {
-                    "title": f"[[[ const r = {r}; return 'Pick the product: ' + (r.summary || r.item); ]]]",
-                    "size": "normal", "content": FIX_POPUP}},
+                {"service": "browser_mod.navigate", "data": {"path": "/dashboard-groceries/fix"}},
             ]}}},
         "custom_fields": {
             "img": f"""[[[ const r = {r};
@@ -739,6 +734,21 @@ receipts_view = {
     "cards": [{"type": "custom:grocery-saver-receipts-card"}],
 }
 
+# Opened by double-tapping a watch list item: pick the right product at each store.
+fix_view = {
+    "title": "Pick the product", "path": "fix", "icon": "mdi:swap-horizontal", "type": "sections", "max_columns": 1,
+    "subview": True, "back_path": "/dashboard-groceries/groceries",
+    "sections": [{"type": "grid", "cards": [
+        {"type": "heading", "heading": "Pick the product", "icon": "mdi:swap-horizontal"},
+        {"type": "entities", "card_mod": {"style": f"ha-card {{ {CARD_BASE} }}"},
+         "entities": [{"entity": "select.grocery_saver_fix_a_match", "name": "Item"}]},
+        fix_note,
+        *[fix_row(n) for n in range(1, 16)],
+        {**pill("mdi:auto-fix", "Back to automatic for this item", "grocery_saver.auto_match"),
+         "visibility": [{"condition": "state", "entity": "select.grocery_saver_fix_a_match", "state_not": "Choose an item…"}]},
+    ]}],
+}
+
 SM = "sensor.grocery_saver_shop_mode"
 
 
@@ -870,6 +880,6 @@ shop_view_global = {
 
 if __name__ == "__main__":
     yaml.safe_dump(view, open(HERE / "grocery-view.yaml", "w"), sort_keys=False, allow_unicode=True, width=1000)
-    json.dump({"views": [view, receipts_view]}, open(HERE / "grocery-dashboard.json", "w"), ensure_ascii=False)
+    json.dump({"views": [view, receipts_view, fix_view]}, open(HERE / "grocery-dashboard.json", "w"), ensure_ascii=False)
     json.dump({"title": "Shopping", "views": [shop_view]}, open(HERE / "shopping-dashboard.json", "w"), ensure_ascii=False)
     print("ok")
