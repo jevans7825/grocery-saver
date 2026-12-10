@@ -17,6 +17,8 @@ _LOGGER = logging.getLogger(__name__)
 
 CARD_URL = "/grocery_saver_static/grocery-saver-shop-card.js"
 CARD_FILE = Path(__file__).parent / "www" / "grocery-saver-shop-card.js"
+WATCH_CARD_URL = "/grocery_saver_static/grocery-saver-watch-card.js"
+WATCH_CARD_FILE = Path(__file__).parent / "www" / "grocery-saver-watch-card.js"
 STORES = {"": "", "any": "", "aldi": "Aldi", "woolworths": "Woolworths", "coles": "Coles", "iga": "IGA"}
 
 
@@ -113,8 +115,12 @@ async def async_register_shop_card(hass: HomeAssistant) -> None:
         from homeassistant.components.frontend import add_extra_js_url
         from homeassistant.components.http import StaticPathConfig
 
-        await hass.http.async_register_static_paths([StaticPathConfig(CARD_URL, str(CARD_FILE), False)])
-        version = await hass.async_add_executor_job(lambda: int(CARD_FILE.stat().st_mtime))
-        add_extra_js_url(hass, f"{CARD_URL}?v={version}")
+        cards = [(CARD_URL, CARD_FILE), (WATCH_CARD_URL, WATCH_CARD_FILE)]
+        await hass.http.async_register_static_paths(
+            [StaticPathConfig(url, str(path), False) for url, path in cards]
+        )
+        for url, path in cards:
+            version = await hass.async_add_executor_job(lambda p=path: int(p.stat().st_mtime))
+            add_extra_js_url(hass, f"{url}?v={version}")
     except Exception:  # noqa: BLE001 - the rest of the integration still works
         _LOGGER.exception("Couldn't register the shop card")

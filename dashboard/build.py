@@ -693,18 +693,6 @@ see_all_results = {
     "visibility": [{"condition": "numeric_state", "entity": S + "search_results", "above": 12}],
 }
 
-# Every search result (up to 60), opened from "See all results".
-search_view = {
-    "title": "Search results", "path": "search", "icon": "mdi:magnify", "type": "sections", "max_columns": 1,
-    "subview": True, "back_path": "/dashboard-groceries/groceries",
-    "sections": [{"type": "grid", "cards": [
-        {"type": "entities", "card_mod": {"style": f"ha-card {{ {CARD_BASE} }}"},
-         "entities": [{"entity": "text.grocery_saver_product_search", "name": "Search Woolworths, Coles, Aldi and IGA", "icon": "mdi:magnify"}]},
-        search_status,
-        *[search_row(n) for n in range(1, 61)],
-    ]}],
-}
-
 status_note = {
     "type": "markdown", "text_only": True,
     "content": """{% set ns = namespace(bad=[]) %}{% for k in ['woolworths','coles','aldi','iga'] %}{% set e = 'sensor.grocery_saver_' ~ k ~ '_total' %}{% if state_attr(e,'working') == false %}{% set ns.bad = ns.bad + [state_attr(e,'store')] %}{% endif %}{% endfor %}<small>{% if ns.bad %}<ha-icon icon="mdi:alert-circle-outline"></ha-icon> {{ ns.bad | join(', ') }} not reachable right now; showing last known prices. {% endif %}Online prices for each store's default location. Checked {{ relative_time(states.sensor.grocery_saver_cheapest_split_total.last_updated) }} ago.</small>""",
@@ -718,27 +706,19 @@ _unused_refresh_chip = {
                "icon": [{"width": "18px"}], "name": [{"font-size": "13px"}, {"justify-self": "start"}]},
 }
 
+
 view = {
-    "title": "Groceries", "path": "groceries", "icon": "mdi:cart-percent", "type": "sections", "max_columns": 3,
+    "title": "List", "path": "groceries", "icon": "mdi:cart-percent", "type": "sections", "max_columns": 3,
     "sections": [
         {"type": "grid", "cards": [
             hero,
             {"type": "grid", "columns": 2, "square": False, "cards": [store_card(*s) for s in STORES]},
             {"type": "grid", "columns": 2, "square": False, "cards": [
                 pill("mdi:refresh", "Refresh prices", "grocery_saver.refresh"),
-                {**pill("mdi:receipt-text-outline", "Receipts", "none"),
-                 "tap_action": {"action": "navigate", "navigation_path": "/dashboard-groceries/receipts"}},
+                {**pill("mdi:magnify", "Find a product", "none"),
+                 "tap_action": {"action": "navigate", "navigation_path": "/dashboard-groceries/search"}},
             ]},
             status_note,
-        ]},
-        {"type": "grid", "cards": [
-            {"type": "heading", "heading": "Find a product", "icon": "mdi:magnify",
-             "badges": []},
-            {"type": "entities", "card_mod": {"style": f"ha-card {{ {CARD_BASE} }}"},
-             "entities": [{"entity": "text.grocery_saver_product_search", "name": "Search Woolworths, Coles, Aldi and IGA", "icon": "mdi:magnify"}]},
-            search_status,
-            *[search_row(n) for n in range(1, 13)],
-            see_all_results,
         ]},
         {"type": "grid", "cards": [
             {"type": "heading", "heading": "Shopping list", "icon": "mdi:format-list-checks"},
@@ -753,21 +733,33 @@ view = {
              "visibility": [{"condition": "numeric_state", "entity": "sensor.grocery_saver_buy_again", "above": 0.5}]},
             {"type": "grid", "columns": 2, "square": False, "cards": [again_chip(n) for n in range(1, 13)]},
         ]},
-        {"type": "grid", "cards": [
-            {"type": "heading", "heading": "Watch list", "icon": "mdi:tag-heart-outline"},
-            watch_head,
-            {"type": "entities", "card_mod": {"style": f"ha-card {{ {CARD_BASE} }}"},
-             "entities": [{"entity": "text.grocery_saver_add_to_watch_list", "name": "Watch: milk 2L, eggs…", "icon": "mdi:eye-plus-outline"}]},
-            {"type": "grid", "columns": 2, "square": False, "cards": [
-                pill("mdi:playlist-plus", "Add my list", "grocery_saver.watch_from_list"),
-                pill("mdi:refresh", "Check now", "grocery_saver.refresh_watch"),
-            ]},
-            watch_sort_chips,
-            *[{**watch_row(n), "visibility": [{"condition": "numeric_state", "entity": "todo.grocery_saver_watch_list", "above": n - 0.5}]}
-              for n in range(1, 121)],
-            watch_note,
-        ]},
         {"type": "grid", "cards": [{"type": "heading", "heading": "Where to buy", "icon": "mdi:store-marker-outline"}, where_to_buy]},
+    ],
+}
+
+# Search gets its own tab with room for every result (up to 60).
+search_view = {
+    "title": "Search", "path": "search", "icon": "mdi:magnify", "type": "sections", "max_columns": 1,
+    "sections": [{"type": "grid", "cards": [
+        {"type": "heading", "heading": "Find a product", "icon": "mdi:magnify"},
+        {"type": "entities", "card_mod": {"style": f"ha-card {{ {CARD_BASE} }}"},
+         "entities": [{"entity": "text.grocery_saver_product_search", "name": "Search Woolworths, Coles, Aldi and IGA", "icon": "mdi:magnify"}]},
+        search_status,
+        *[search_row(n) for n in range(1, 61)],
+    ]}],
+}
+
+# The whole watch list is one card (fast to load, sort and filter built in).
+watch_view = {
+    "title": "Watch", "path": "watch", "icon": "mdi:tag-heart-outline", "type": "sections", "max_columns": 1,
+    "sections": [{"type": "grid", "cards": [{"type": "custom:grocery-saver-watch-card"}, watch_note]}],
+}
+
+compare_view = {
+    "title": "Compare", "path": "compare", "icon": "mdi:compare-horizontal", "type": "sections", "max_columns": 2,
+    "sections": [
+        {"type": "grid", "cards": [{"type": "heading", "heading": "Price comparison", "icon": "mdi:compare-horizontal"}, comparison]},
+        {"type": "grid", "cards": [{"type": "heading", "heading": "Specials check", "icon": "mdi:tag-check-outline"}, specials]},
         {"type": "grid", "cards": [
             {"type": "heading", "heading": "Fix a match", "icon": "mdi:swap-horizontal"},
             {"type": "entities", "card_mod": {"style": f"ha-card {{ {CARD_BASE} }}"},
@@ -777,8 +769,6 @@ view = {
             {**pill("mdi:auto-fix", "Back to automatic for this item", "grocery_saver.auto_match"),
              "visibility": [{"condition": "state", "entity": "select.grocery_saver_fix_a_match", "state_not": "Choose an item…"}]},
         ]},
-        {"type": "grid", "cards": [{"type": "heading", "heading": "Specials check", "icon": "mdi:tag-check-outline"}, specials]},
-        {"type": "grid", "cards": [{"type": "heading", "heading": "Price comparison", "icon": "mdi:compare-horizontal"}, comparison]},
     ],
 }
 
@@ -790,7 +780,7 @@ receipts_view = {
 # Opened by double-tapping a watch list item: pick the right product at each store.
 fix_view = {
     "title": "Pick the product", "path": "fix", "icon": "mdi:swap-horizontal", "type": "sections", "max_columns": 1,
-    "subview": True, "back_path": "/dashboard-groceries/groceries",
+    "subview": True, "back_path": "/dashboard-groceries/watch",
     "sections": [{"type": "grid", "cards": [
         {"type": "heading", "heading": "Pick the product", "icon": "mdi:swap-horizontal"},
         {"type": "entities", "card_mod": {"style": f"ha-card {{ {CARD_BASE} }}"},
@@ -933,6 +923,6 @@ shop_view_global = {
 
 if __name__ == "__main__":
     yaml.safe_dump(view, open(HERE / "grocery-view.yaml", "w"), sort_keys=False, allow_unicode=True, width=1000)
-    json.dump({"views": [view, receipts_view, fix_view, search_view]}, open(HERE / "grocery-dashboard.json", "w"), ensure_ascii=False)
+    json.dump({"views": [view, search_view, watch_view, compare_view, receipts_view, fix_view]}, open(HERE / "grocery-dashboard.json", "w"), ensure_ascii=False)
     json.dump({"title": "Shopping", "views": [shop_view]}, open(HERE / "shopping-dashboard.json", "w"), ensure_ascii=False)
     print("ok")
