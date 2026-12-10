@@ -347,3 +347,29 @@ async def test_gluten_free_planning(hass):
     with pytest.raises(RecipeError, match="gluten-free"):
         await X.plan_budget(none, None, "2026-12-14", 100, 4, cost_fn=cost_fn, gluten_free=True)
     await hass.async_block_till_done()
+
+
+async def test_gluten_free_starters(hass):
+    from custom_components.grocery_saver.recipes import RecipeError
+
+    book = RecipeBook(hass)
+    old = book.save({"name": "Qeema", "source": "https://x/qeema/", "ingredients": ["500g beef mince"]})
+
+    async def fake_import(url):
+        if url.endswith("bad/"):
+            raise RecipeError("HTTP 404")
+        rec = {"name": url.rstrip("/").rsplit("/", 1)[-1].title(), "source": url, "tags": ["Indian"],
+               "ingredients": ["3 tbsp soy sauce"]}
+        if url == "https://x/qeema/":
+            rec["saved_id"] = old["id"]
+        return rec
+
+    with patch.object(book, "async_import_url", fake_import):
+        res = await X.add_gluten_free_starters(book, ["https://x/qeema/", "https://x/honey-chicken/", "https://x/bad/"])
+    assert [a["name"] for a in res["added"]] == ["Honey-Chicken"]
+    assert res["already"] == ["Qeema"] and res["failed"] == ["https://x/bad/"]
+    new = book.get(res["added"][0]["id"])
+    assert new["gluten_free"] and new["tags"] == ["Gluten free", "Indian"]
+    assert book.get(old["id"])["gluten_free"]
+    assert len(X.GLUTEN_FREE_STARTERS) == len(set(X.GLUTEN_FREE_STARTERS)) == 14
+    await hass.async_block_till_done()

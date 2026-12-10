@@ -243,6 +243,15 @@ async def ws_plan_budget(hass, connection, msg):
         connection.send_error(msg["id"], "recipe_error", str(err))
 
 
+@websocket_api.websocket_command({vol.Required("type"): "grocery_saver/recipes/gluten_free_starters"})
+@websocket_api.async_response
+async def ws_gluten_free_starters(hass, connection, msg):
+    try:
+        connection.send_result(msg["id"], await X.add_gluten_free_starters(get_book(hass)))
+    except RecipeError as err:
+        connection.send_error(msg["id"], "recipe_error", str(err))
+
+
 @websocket_api.websocket_command({vol.Required("type"): "grocery_saver/recipes/plan_set",
                                   vol.Required("date"): str, vol.Required("meal"): str,
                                   vol.Optional("recipe_id"): vol.Any(None, str),
@@ -511,7 +520,7 @@ async def async_setup_recipes(hass: HomeAssistant) -> None:
     await book.async_load()
     hass.data[DATA_BOOK] = book
     for cmd in (ws_list, ws_get, ws_save, ws_delete, ws_favourite, ws_gluten_free, ws_search_online, ws_online_recipe,
-                ws_import_url, ws_shopping_preview, ws_add_to_list, ws_what_can_i_make, ws_plan, ws_plan_budget, ws_plan_set, ws_takeaway, ws_takeaway_save, ws_takeaway_delete,
+                ws_import_url, ws_gluten_free_starters, ws_shopping_preview, ws_add_to_list, ws_what_can_i_make, ws_plan, ws_plan_budget, ws_plan_set, ws_takeaway, ws_takeaway_save, ws_takeaway_delete,
                 ws_plan_fill, ws_plan_shopping, ws_surprise, ws_cooked, ws_rate, ws_recently_bought, ws_cost, ws_scan,
                 ws_photo, ws_parse_text):
         websocket_api.async_register_command(hass, cmd)

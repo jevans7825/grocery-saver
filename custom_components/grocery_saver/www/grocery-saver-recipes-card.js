@@ -452,6 +452,17 @@
       return `<button class="chip gf ${this.s.gf ? "on" : ""}" data-gf>🌾 Gluten-free only</button>`;
     }
 
+    async addGfStarters() {
+      this.set({ gfAdding: true });
+      try {
+        const r = await this.ws("gluten_free_starters", {});
+        this.toast(r.added.length ? `🌾 Added ${r.added.length} gluten-free recipe${r.added.length === 1 ? "" : "s"}${r.failed.length ? ` (${r.failed.length} sites didn't load)` : ""}`
+          : r.failed.length ? "Couldn't reach the recipe site. Try again later." : "You already have all of them");
+        await this.load();
+      } catch (e) { this.toast(e.message || String(e)); }
+      this.set({ gfAdding: false });
+    }
+
     async markGlutenFree() {
       const r = await this.ws("gluten_free", { recipe_id: this.s.recipe.id, gluten_free: !this.s.recipe.gluten_free });
       this.set({ recipe: r });
@@ -990,6 +1001,7 @@
           <button class="chip ${s.onlyFamily ? "on" : ""}" data-family>❤️ Family</button>
           <button class="chip gf ${s.gf ? "on" : ""}" data-gf>🌾 Gluten-free ${s.recipes.filter((r) => r.gluten_free).length}</button>
         </div>
+        ${s.gf ? `<div class="actions"><button class="btn ghost" data-gf-starters ${s.gfAdding ? "disabled" : ""}>${s.gfAdding ? '<span class="spin"></span> Adding recipes…' : "🌾 Add gluten-free dinners from RecipeTin Eats"}</button></div>` : ""}
         ${groups.length ? groups.map(([c, rs]) => `<h3 class="cat">${catIcon(c)} ${c} <span class="sub">${rs.length}</span></h3>
           <div class="grid">${rs.map((r) => this.tile(r, false)).join("")}</div>`).join("") : `<div class="empty">Nothing matches.${s.gf ? " Gluten-free only is on: tap 🌾 to show everything, or open a recipe and mark it gluten-free." : ""}</div>`}`;
     }
@@ -1265,6 +1277,7 @@
       on("[data-family]", () => this.set({ onlyFamily: !this.s.onlyFamily }));
       on("[data-gf]", (el) => this.toggleGf(), "click");
       on("[data-mark-gf]", () => this.markGlutenFree());
+      on("[data-gf-starters]", () => this.addGfStarters());
       on("[data-back]", () => this.set({ view: this.s.fromPlan ? "plan" : this.s.have ? "make" : this.s.online ? "online" : "list", recipe: null, fromPlan: false }));
       on("[data-cancel-edit]", () => this.openSaved(this.s.draft.id));
       on("[data-ing]", (el) => {

@@ -234,6 +234,66 @@ def plan_fill(book: RecipeBook, start: str, days: int = 7, meal: str = "Dinner",
     return filled
 
 
+# ------------------------------------------------------------------ gluten-free starter recipes
+
+# RecipeTin Eats recipes with full ingredient lists online that are gluten-free as written, or with one easy swap
+# (the recipe page shows it). Checked Dec 2026.
+GLUTEN_FREE_STARTERS = [
+    "https://www.recipetineats.com/qeema-indian-curried-beef/",
+    "https://www.recipetineats.com/one-pot-mexican-chicken-rice/",
+    "https://www.recipetineats.com/chicken-sharwama-middle-eastern/",
+    "https://www.recipetineats.com/southern-thai-tumeric-chicken-grilled-or-baked/",
+    "https://www.recipetineats.com/baked-vegetable-frittata/",
+    "https://www.recipetineats.com/moroccan-baked-eggplant-with-beef/",
+    "https://www.recipetineats.com/golden-turmeric-fish-indonesian/",
+    "https://www.recipetineats.com/puttanesca-fish-tray-bake/",
+    "https://www.recipetineats.com/thai-red-lentil-soup/",
+    "https://www.recipetineats.com/chicken-beans-casserole-chicken-cassoulet-recipe/",
+    "https://www.recipetineats.com/golden-saffron-rice-bake-with-baharat-spiced-meat/",
+    "https://www.recipetineats.com/french-chicken-au-poivre-sauce/",
+    "https://www.recipetineats.com/sticky-honey-soy-baked-chicken/",
+    "https://www.recipetineats.com/brownies-fudgey-easy-gluten-free/",
+]
+
+
+async def add_gluten_free_starters(book: RecipeBook, urls: list[str] | None = None) -> dict[str, Any]:
+    """Import the starter gluten-free recipes (skipping ones already saved) and mark them gluten-free."""
+    added: list[dict[str, Any]] = []
+    already: list[str] = []
+    failed: list[str] = []
+    saved_sources = {r.get("source") for r in book.recipes.values() if r.get("source")}
+    sem = asyncio.Semaphore(3)
+
+    async def _one(url: str) -> dict[str, Any] | None:
+        if url in saved_sources:
+            return None
+        async with sem:
+            try:
+                return await book.async_import_url(url)
+            except RecipeError as err:
+                _LOGGER.debug("Gluten-free starter %s failed: %s", url, err)
+                failed.append(url)
+                return False  # type: ignore[return-value]
+
+    results = await asyncio.gather(*(_one(u) for u in (urls or GLUTEN_FREE_STARTERS)))
+    for url, recipe in zip(urls or GLUTEN_FREE_STARTERS, results):
+        if recipe is False:
+            continue
+        if recipe is None or recipe.get("saved_id"):
+            existing = book.recipes.get((recipe or {}).get("saved_id")) or next(
+                (r for r in book.recipes.values() if r.get("source") == url), None)
+            if existing and not existing.get("gluten_free"):
+                existing["gluten_free"] = True
+                book._save()
+            already.append(existing["name"] if existing else url)
+            continue
+        recipe.pop("saved_id", None)
+        tags = [t for t in recipe.get("tags", []) if t.lower() not in ("gluten free", "gluten-free")]
+        saved = book.save({**recipe, "tags": ["Gluten free", *tags], "gluten_free": True})
+        added.append({"id": saved["id"], "name": saved["name"], "category": saved.get("category")})
+    return {"added": added, "already": already, "failed": failed}
+
+
 # ------------------------------------------------------------------ plan to a budget
 
 BUDGET_MEALS = {"dinner": ["Dinner"], "lunch_dinner": ["Lunch", "Dinner"], "all": list(MEALS)}
