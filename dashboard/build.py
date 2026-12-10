@@ -630,8 +630,8 @@ COMPARE_STYLE = {"card_mod": {"style": {
     ".": MD_STYLE["card_mod"]["style"]["."],
     "ha-markdown$": MD_STYLE["card_mod"]["style"]["ha-markdown$"] + """
       :host { display: block; overflow-x: auto; }
-      table { font-size: 13px; }
-      th, td { padding: 6px 4px !important; }
+      table { font-size: 12.5px; }
+      th, td { padding: 5px 3px !important; }
       table:has(th) td:first-child { width: auto; min-width: 84px; }
       td small { font-size: 10.5px; }
     """}}}
