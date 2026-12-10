@@ -37,7 +37,7 @@ def test_view_at_one_store():
     assert rows["Bread"]["price"] == 4.2 and rows["Bread"]["cheaper"] is None  # only 10c a loaf
     assert rows["Bread"]["paid"]["price"] == 2.5
     assert rows["Saffron"]["not_here"] and rows["Saffron"]["price"] is None
-    assert rows["Saffron"]["group"] == "Not at Woolworths"
+    assert rows["Saffron"]["group"] == "Not found at Woolworths"
 
 
 def test_split_and_merge():

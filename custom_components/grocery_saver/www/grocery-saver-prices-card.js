@@ -83,7 +83,10 @@
       const sel = this.shadowRoot.querySelector("select");
       sel.innerHTML = `<option value="">Choose an item…</option>` +
         this._items.map((i) => `<option value="${esc(i)}">${esc(i)}</option>`).join("");
-      if (!this._fromHash()) {
+      if (this._current && ![...sel.options].some((o) => o.value === this._current))
+        sel.insertAdjacentHTML("beforeend", `<option value="${esc(this._current)}">${esc(this._current)}</option>`);
+      if (this._current) sel.value = this._current;
+      if (!this._fromHash() && !this._current) {
         const last = localStorage.getItem(KEY);
         if (last && this._items.includes(last)) this._pick(last);
       }

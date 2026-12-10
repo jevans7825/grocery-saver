@@ -391,7 +391,7 @@ def list_row(n):
                 else if (r.special) t += ' <ha-icon icon="mdi:tag" style="--mdc-icon-size:13px;color:#2f9e44"></ha-icon>';
                 bits.push(t);
                 if (r.cheaper) bits.push('<span style="color:#e67700">$' + Number(r.cheaper.by).toFixed(2) + ' less at ' + r.cheaper.store + '</span>');
-              }} else if (r.not_here) bits.push('<span style="color:#e67700">Not sold at ' + at + '</span>');
+              }} else if (r.not_here) bits.push('<span style="color:#e67700">Not found at ' + at + '</span>');
               else if (r.name) bits.push('checking prices…');
               if (r.paid) bits.push('paid $' + Number(r.paid.price).toFixed(2) + (r.paid.store ? ' at ' + r.paid.store.split(' ')[0] : ''));
               return bits.join(' · '); ]]]""",
@@ -450,7 +450,7 @@ list_summary = {
             return cb + 'Tap an item to tick it off · hold to edit';
           }}
           const bits = [];
-          if ((a.at_missing || []).length) bits.push('<b>' + a.at_missing.length + ' not sold at ' + a.at_store + '</b>: ' + a.at_missing.join(', '));
+          if ((a.at_missing || []).length) bits.push('<b>' + a.at_missing.length + ' not found at ' + a.at_store + '</b>: ' + a.at_missing.join(', '));
           if (a.at_cheaper_elsewhere > 0) bits.push('Splitting would save $' + Number(a.at_cheaper_elsewhere).toFixed(2) + ' (items marked in orange)');
           else bits.push('Nothing on your list is much cheaper elsewhere');
           return bits.join('<br>'); ]]]""",
@@ -796,7 +796,7 @@ watch_view = {
 }
 
 compare_view = {
-    "title": "Compare", "path": "compare", "type": "sections", "max_columns": 3,
+    "title": "Compare", "path": "compare", "type": "sections", "max_columns": 2,
     "sections": [
         {"type": "grid", "cards": [{"type": "heading", "heading": "Price history and when to buy", "icon": "mdi:chart-line"},
                                    {"type": "custom:grocery-saver-prices-card"}]},

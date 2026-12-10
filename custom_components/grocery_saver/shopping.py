@@ -248,7 +248,7 @@ def build_view(
         })
     aisle_rank = {k: i for i, k in enumerate(AISLE_KEYS)}
     if order == "store":
-        missing = f"Not at {store_names.get(at_store, at_store)}" if at_store else "Not priced yet"
+        missing = f"Not found at {store_names.get(at_store, at_store)}" if at_store else "Not priced yet"
 
         def group(r):
             return r["store"] or missing
