@@ -202,18 +202,19 @@ def _score(recipe: dict[str, Any], today: date) -> float:
 
 
 def surprise(book: RecipeBook, categories: set[str] | None = None, exclude: set[str] | None = None,
-             rng: random.Random | None = None) -> dict[str, Any] | None:
+             rng: random.Random | None = None, gluten_free: bool = False) -> dict[str, Any] | None:
     rng = rng or random.Random()
     today = dt_util.now().date()
     pool = [r for r in book.recipes.values()
-            if (not categories or r.get("category") in categories) and r["id"] not in (exclude or set())]
+            if (not categories or r.get("category") in categories) and r["id"] not in (exclude or set())
+            and (not gluten_free or r.get("gluten_free"))]
     if not pool:
         return None
     return rng.choices(pool, weights=[_score(r, today) for r in pool], k=1)[0]
 
 
 def plan_fill(book: RecipeBook, start: str, days: int = 7, meal: str = "Dinner",
-              rng: random.Random | None = None) -> int:
+              rng: random.Random | None = None, gluten_free: bool = False) -> int:
     """Fill the empty `meal` slots of the week with surprise picks (no repeats)."""
     week = plan_range(book, start, days)
     used = {m["recipe_id"] for d in week for m in d["meals"].values() if m.get("recipe_id")}
@@ -222,7 +223,7 @@ def plan_fill(book: RecipeBook, start: str, days: int = 7, meal: str = "Dinner",
     for d in week:
         if meal in d["meals"]:
             continue
-        pick = surprise(book, cats, used, rng) or surprise(book, cats, None, rng)
+        pick = surprise(book, cats, used, rng, gluten_free) or surprise(book, cats, None, rng, gluten_free)
         if not pick:
             break
         used.add(pick["id"])
@@ -231,6 +232,66 @@ def plan_fill(book: RecipeBook, start: str, days: int = 7, meal: str = "Dinner",
     if filled:
         book._save()
     return filled
+
+
+# ------------------------------------------------------------------ gluten-free starter recipes
+
+# RecipeTin Eats recipes with full ingredient lists online that are gluten-free as written, or with one easy swap
+# (the recipe page shows it). Checked Dec 2026.
+GLUTEN_FREE_STARTERS = [
+    "https://www.recipetineats.com/qeema-indian-curried-beef/",
+    "https://www.recipetineats.com/one-pot-mexican-chicken-rice/",
+    "https://www.recipetineats.com/chicken-sharwama-middle-eastern/",
+    "https://www.recipetineats.com/southern-thai-tumeric-chicken-grilled-or-baked/",
+    "https://www.recipetineats.com/baked-vegetable-frittata/",
+    "https://www.recipetineats.com/moroccan-baked-eggplant-with-beef/",
+    "https://www.recipetineats.com/golden-turmeric-fish-indonesian/",
+    "https://www.recipetineats.com/puttanesca-fish-tray-bake/",
+    "https://www.recipetineats.com/thai-red-lentil-soup/",
+    "https://www.recipetineats.com/chicken-beans-casserole-chicken-cassoulet-recipe/",
+    "https://www.recipetineats.com/golden-saffron-rice-bake-with-baharat-spiced-meat/",
+    "https://www.recipetineats.com/french-chicken-au-poivre-sauce/",
+    "https://www.recipetineats.com/sticky-honey-soy-baked-chicken/",
+    "https://www.recipetineats.com/brownies-fudgey-easy-gluten-free/",
+]
+
+
+async def add_gluten_free_starters(book: RecipeBook, urls: list[str] | None = None) -> dict[str, Any]:
+    """Import the starter gluten-free recipes (skipping ones already saved) and mark them gluten-free."""
+    added: list[dict[str, Any]] = []
+    already: list[str] = []
+    failed: list[str] = []
+    saved_sources = {r.get("source") for r in book.recipes.values() if r.get("source")}
+    sem = asyncio.Semaphore(3)
+
+    async def _one(url: str) -> dict[str, Any] | None:
+        if url in saved_sources:
+            return None
+        async with sem:
+            try:
+                return await book.async_import_url(url)
+            except RecipeError as err:
+                _LOGGER.debug("Gluten-free starter %s failed: %s", url, err)
+                failed.append(url)
+                return False  # type: ignore[return-value]
+
+    results = await asyncio.gather(*(_one(u) for u in (urls or GLUTEN_FREE_STARTERS)))
+    for url, recipe in zip(urls or GLUTEN_FREE_STARTERS, results):
+        if recipe is False:
+            continue
+        if recipe is None or recipe.get("saved_id"):
+            existing = book.recipes.get((recipe or {}).get("saved_id")) or next(
+                (r for r in book.recipes.values() if r.get("source") == url), None)
+            if existing and not existing.get("gluten_free"):
+                existing["gluten_free"] = True
+                book._save()
+            already.append(existing["name"] if existing else url)
+            continue
+        recipe.pop("saved_id", None)
+        tags = [t for t in recipe.get("tags", []) if t.lower() not in ("gluten free", "gluten-free")]
+        saved = book.save({**recipe, "tags": ["Gluten free", *tags], "gluten_free": True})
+        added.append({"id": saved["id"], "name": saved["name"], "category": saved.get("category")})
+    return {"added": added, "already": already, "failed": failed}
 
 
 # ------------------------------------------------------------------ plan to a budget
@@ -264,12 +325,14 @@ def _cheapest_rest(costs: dict[str, float], unused: set[str], skip: str, n: int)
 
 async def plan_budget(book: RecipeBook, coordinator, start: str, budget: float, people: int, days: int = 7,
                       meals: str = "dinner", keep: bool = True, rng: random.Random | None = None,
-                      cost_fn=None, max_candidates: int = 40, avoid: list[str] | None = None) -> dict[str, Any]:
+                      cost_fn=None, max_candidates: int = 40, avoid: list[str] | None = None,
+                      gluten_free: bool = False) -> dict[str, Any]:
     """Fill the week's meals for `people` so the groceries for them come in under `budget`.
 
     Takeaway nights and notes are left alone. With keep=True meals the family picked themselves stay and
     their cost counts towards the budget; meals an earlier budget plan picked are always picked again.
-    `avoid` (the last picks, for "Try different meals") are only used when nothing else fits. Costs are whole packs at the cheapest store
+    `avoid` (the last picks, for "Try different meals") are only used when nothing else fits.
+    With gluten_free only recipes marked gluten-free are picked (meals kept by hand stay as they are). Costs are whole packs at the cheapest store
     (same as "Cost to make"), so shared things like oil are counted for each recipe and the real shop is
     usually a bit less.
     """
@@ -342,9 +405,10 @@ async def plan_budget(book: RecipeBook, coordinator, start: str, budget: float, 
     cats: set[str] = set()
     for _, meal in open_slots:
         cats |= _meal_cats(meal)
-    pool = [r for r in book.recipes.values() if r.get("category") in cats]
+    pool = [r for r in book.recipes.values() if r.get("category") in cats and (not gluten_free or r.get("gluten_free"))]
     if open_slots and not pool:
-        raise RecipeError("No saved recipes for those meals yet. Save a few dinners first.")
+        raise RecipeError("No gluten-free recipes for those meals yet. Mark some as gluten-free or save a few first."
+                          if gluten_free else "No saved recipes for those meals yet. Save a few dinners first.")
     if len(pool) > max_candidates:
         # Recipes already priced for this many people go first (no lookups), then a weighted sample.
         ready = [r for r in pool if _known_cost(r, people) is not None][:max_candidates]
@@ -397,16 +461,18 @@ async def plan_budget(book: RecipeBook, coordinator, start: str, budget: float, 
     total = round(kept_total + sum(c["cost"] for c in chosen), 2)
     result = {
         "start": first.isoformat(), "days": days, "budget": budget, "people": people, "meals": meals, "keep": keep,
-        "total": total, "left": round(budget - total, 2), "over": total > budget + 0.005,
+        "gluten_free": bool(gluten_free), "total": total, "left": round(budget - total, 2), "over": total > budget + 0.005,
         "picked": chosen, "kept": kept_rows, "skipped": skipped, "open": len(open_slots),
         "unpriced": sum(c["unpriced"] for c in chosen), "at": time.time(),
         # Everything priced, for swapping a meal by hand.
         "options": sorted(({"recipe_id": i, "name": book.recipes[i]["name"], "cost": round(c, 2),
                             "category": book.recipes[i].get("category"), "image": book.recipes[i].get("image")}
                            for i, c in costs.items()), key=lambda o: o["cost"]),
-        "recipe_count": len([r for r in book.recipes.values() if r.get("category") in cats]),
+        "recipe_count": len([r for r in book.recipes.values()
+                             if r.get("category") in cats and (not gluten_free or r.get("gluten_free"))]),
     }
-    book.budget = {k: result[k] for k in ("start", "days", "budget", "people", "meals", "keep", "total", "left", "over", "at")}
+    book.budget = {k: result[k] for k in ("start", "days", "budget", "people", "meals", "keep", "gluten_free", "total",
+                                          "left", "over", "at")}
     book._save()
     return result
 

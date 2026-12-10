@@ -242,6 +242,10 @@ what_can_i_make:
       default: true
       selector:
         boolean:
+    gluten_free:
+      default: false
+      selector:
+        boolean:
 meal_plan_budget:
   fields:
     budget:
@@ -280,6 +284,10 @@ meal_plan_budget:
             - all
     keep:
       default: true
+      selector:
+        boolean:
+    gluten_free:
+      default: false
       selector:
         boolean:
 meal_plan_to_shopping_list:

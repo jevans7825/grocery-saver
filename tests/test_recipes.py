@@ -5,7 +5,9 @@ from homeassistant.setup import async_setup_component
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.grocery_saver.recipes import (
+    gluten_check,
     iso_minutes,
+    looks_gluten_free,
     normalise,
     parse_recipe_page,
     parse_servings,
@@ -217,7 +219,42 @@ async def test_what_can_i_make(hass):
     res = await book.async_what_can_i_make(["banana"], "meal", False)
     assert res["saved"] == []
 
+    # Gluten-free: saved recipes must be marked, online ones must have nothing gluten-y (puff pastry).
+    book.save({"name": "GF chicken tray bake", "ingredients": ["500g chicken thighs", "2 potatoes"]})
+    with patch.object(book, "_get_json", fake):
+        res = await book.async_what_can_i_make(["Chicken", "potatoes"], None, True, gluten_free=True)
+    assert [r["name"] for r in res["saved"]] == ["GF chicken tray bake"] and res["online"] == []
+
     rows = book.shopping_preview(book.get("Chicken curry"), have=["chicken", "onion"])
     assert [r["include"] for r in rows] == [False, True, False, True, True, False]
     assert rows[0]["have"] is True
     await hass.async_block_till_done()
+
+
+def test_gluten_free():
+    assert looks_gluten_free("Gluten-free brownies") and looks_gluten_free("Brownies", ["GF", "Dessert"])
+    assert looks_gluten_free("Roast", ["Coeliac friendly"]) and not looks_gluten_free("Spag bol", ["Italian"])
+    assert normalise({"name": "Gluten Free Lasagne"})["gluten_free"] is True
+    assert normalise({"name": "Gluten Free Lasagne", "gluten_free": False})["gluten_free"] is False
+    assert normalise({"name": "Roast chicken", "gluten_free": True})["gluten_free"] is True
+    assert normalise({"name": "Roast chicken"})["gluten_free"] is False
+
+    flags = gluten_check([
+        "1 cup plain flour", "1 cup gluten-free plain flour", "2 tbsp soy sauce", "2 tbsp tamari",
+        "300g spaghetti", "200g rice noodles", "1 cup breadcrumbs", "2 tbsp cornflour", "1 cup rice flour",
+        "500g chicken thighs", "1 tbsp oyster sauce", "4 sausages", "1 cup rolled oats", "Sauce:",
+        "1 sheet puff pastry", "4 corn tortillas", "4 flour tortillas", "1 cup couscous", "2 tbsp wheaten cornflour",
+    ])
+    lines = {f["line"]: f["swap"] for f in flags}
+    assert set(lines) == {"1 cup plain flour", "2 tbsp soy sauce", "300g spaghetti", "1 cup breadcrumbs",
+                          "1 tbsp oyster sauce", "4 sausages", "1 cup rolled oats", "1 sheet puff pastry",
+                          "4 flour tortillas", "1 cup couscous", "2 tbsp wheaten cornflour"}
+    assert lines["2 tbsp soy sauce"].startswith("tamari") and lines["300g spaghetti"] == "gluten-free pasta"
+    assert lines["2 tbsp wheaten cornflour"] == "maize cornflour"
+
+
+def test_parse_page_gluten_free_diet():
+    page = PAGE.replace('"keywords":"pasta, bake",', '"keywords":"pasta, bake","suitableForDiet":"https://schema.org/GlutenFreeDiet",')
+    r = parse_recipe_page(page, "https://example.com/x")
+    assert r["gluten_free"] is True and r["tags"][0] == "Gluten free"
+    assert parse_recipe_page(PAGE, "https://example.com/x")["gluten_free"] is False

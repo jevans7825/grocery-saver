@@ -67,6 +67,69 @@ CATEGORY_WORDS = [
 _MAIN_MEAT = r"chicken|beef|lamb|pork|fish|steak|ribs|mince|sausages?|seafood|salmon|prawns?|schnitzel|chops?"
 
 
+# ------------------------------------------------------------ gluten-free
+
+_GF_MARK_RE = re.compile(r"\bgluten[\s-]*free\b|\bcoeliac\b|\bceliac\b|\bgf\b", re.I)
+# Ingredient words that usually mean gluten, with what to use instead. First match wins.
+_GLUTEN_WORDS: list[tuple[str, str]] = [
+    (r"self[\s-]*rais(?:ing|ed) flour", "gluten-free self-raising flour"),
+    (r"wheaten cornflour", "maize cornflour"),
+    (r"\bflour\b", "gluten-free plain flour"),
+    (r"bread ?crumbs?|\bpanko\b", "gluten-free breadcrumbs"),
+    (r"\bsoy sauce\b|\bsoya sauce\b|\bkecap manis\b", "tamari or gluten-free soy sauce"),
+    (r"\boyster sauce\b|\bhoisin\b|\bteriyaki\b", "a gluten-free one (check the label)"),
+    (r"\bworcestershire\b", "a gluten-free one (check the label)"),
+    (r"\b(?:spaghetti|penne|fettuccine|fettucine|linguine|lasagne|lasagna|macaroni|fusilli|rigatoni|tagliatelle|"
+     r"pappardelle|orzo|risoni|ravioli|tortellini|pasta)\b", "gluten-free pasta"),
+    (r"\b(?:hokkien|udon|ramen|egg|lo mein|chow mein|soba|instant) noodles?\b|\bnoodles?\b", "rice noodles"),
+    (r"\bgnocchi\b", "gluten-free gnocchi"),
+    (r"\bcous ?cous\b|\bbulgur\b|\bburghul\b|\bfreekeh\b|\bsemolina\b|\bbarley\b|\bspelt\b|\brye\b",
+     "quinoa or rice"),
+    (r"\bpuff pastry\b|\bshortcrust\b|\bfilo\b|\bphyllo\b|\bpastry\b", "gluten-free pastry"),
+    (r"\btortillas?\b|\bwraps?\b|\bpita\b|\bnaan\b|\blavash\b|\bflatbreads?\b", "corn tortillas or gluten-free wraps"),
+    (r"\bbread\b|\bbuns?\b|\brolls?\b|\bbaguette\b|\bsourdough\b|\bbrioche\b|\bcroutons?\b|\bmuffins?\b",
+     "gluten-free bread"),
+    (r"\bbiscuits?\b|\bcrackers?\b|\bcookies?\b|\bweet-?bix\b|\bcereal\b", "a gluten-free one"),
+    (r"\boats\b|\boatmeal\b|\brolled oats\b", "gluten-free oats (oats aren't safe for coeliacs)"),
+    (r"\bbeer\b|\bale\b|\bstout\b|\bmalt\b", "gluten-free beer, or stock"),
+    (r"\bstock (?:cubes?|powder)\b|\bgravy\b|\bbouillon\b", "a gluten-free stock or gravy (check the label)"),
+    (r"\bsausages?\b|\bchorizo\b|\bsalami\b|\bmeatballs?\b|\bschnitzels?\b|\bcrumbed\b",
+     "gluten-free ones (check the label)"),
+    (r"\bwheat\b|\bseitan\b", "a gluten-free swap"),
+]
+_GLUTEN_RES = [(re.compile(w, re.I), swap) for w, swap in _GLUTEN_WORDS]
+# Safe versions of the words above.
+_GLUTEN_SAFE_RE = re.compile(
+    r"gluten[\s-]*free|\bgf\b|\btamari\b|\b(?:rice|corn|maize|almond|coconut|tapioca|potato|chickpea|buckwheat|"
+    r"besan|sorghum|arrowroot|cassava|lentil|quinoa|millet|banana) (?:flour|noodles?|pasta|tortillas?|wraps?|"
+    r"vermicelli|crackers?|bread|starch)\b|\bcornflour\b(?!.*wheat)|\bcornstarch\b|\bglass noodles?\b|"
+    r"\bvermicelli\b|\bspring roll wrappers?\b|\brice paper\b|\blettuce (?:cups?|wraps?)\b|\bbread ?and ?butter pickles?\b|"
+    r"\bmalt vinegar\b|\bsweet potato\b",
+    re.I,
+)
+
+
+def looks_gluten_free(name: str, tags: list[str] | None = None) -> bool:
+    """Whether the recipe says it's gluten-free (in its name or tags)."""
+    return bool(_GF_MARK_RE.search(" | ".join([name or "", *(tags or [])])))
+
+
+def gluten_check(ingredients: list[str] | None) -> list[dict[str, str]]:
+    """Ingredient lines that usually have gluten, with a swap. Lines that say gluten-free are skipped."""
+    out: list[dict[str, str]] = []
+    for line in ingredients or []:
+        text = _clean(line)
+        if not text or text.endswith(":"):
+            continue
+        if _GLUTEN_SAFE_RE.search(text) and not re.search(r"\bwheat|\bbarley\b|\brye\b", text, re.I):
+            continue
+        for rx, swap in _GLUTEN_RES:
+            if rx.search(text):
+                out.append({"line": text, "swap": swap})
+                break
+    return out
+
+
 def guess_category(name: str, tags: list[str] | None = None) -> str:
     """Best-guess category from the recipe's tags, then its name. Dinner if nothing fits."""
     for text in (" | ".join(tags or []), name or ""):
@@ -224,6 +287,8 @@ def normalise(recipe: dict[str, Any]) -> dict[str, Any]:
     out["category"] = cat if cat in CATEGORIES else guess_category(out["name"], out["tags"])
     out["family"] = bool(recipe.get("family"))
     out["favourite"] = bool(recipe.get("favourite"))
+    gf = recipe.get("gluten_free")
+    out["gluten_free"] = bool(gf) if gf is not None else looks_gluten_free(out["name"], out["tags"])
     return out
 
 
@@ -296,6 +361,10 @@ def recipe_from_jsonld(node: dict[str, Any], url: str = "") -> dict[str, Any]:
             t = _clean(t)
             if t and len(t) <= 30:
                 tags.append(t)
+    diets = node.get("suitableForDiet")
+    for diet in diets if isinstance(diets, list) else [diets]:
+        if isinstance(diet, str) and "glutenfree" in diet.lower().replace(" ", "").replace("-", ""):
+            tags.insert(0, "Gluten free")
     host = urlparse(url).hostname or ""
     publisher = node.get("publisher")
     source_name = _clean(publisher.get("name")) if isinstance(publisher, dict) else ""
@@ -598,7 +667,10 @@ class RecipeBook:
         missing = [r for r in self.recipes.values() if r.get("category") not in CATEGORIES]
         for r in missing:  # saved before categories existed
             r["category"] = guess_category(r.get("name", ""), r.get("tags"))
-        if missing:
+        no_gf = [r for r in self.recipes.values() if "gluten_free" not in r]
+        for r in no_gf:  # saved before the gluten-free flag existed
+            r["gluten_free"] = looks_gluten_free(r.get("name", ""), r.get("tags"))
+        if missing or no_gf:
             self._save()
 
     def _save(self) -> None:
@@ -617,9 +689,10 @@ class RecipeBook:
         for r in self.recipes.values():
             out.append({k: r.get(k) for k in (
                 "id", "name", "image", "family", "favourite", "author", "tags", "servings", "category",
-                "rating", "cooked_count", "last_cooked",
+                "rating", "cooked_count", "last_cooked", "gluten_free",
                 "prep_minutes", "cook_minutes", "source_name", "updated")}
-                | {"ingredient_count": len(r.get("ingredients", []))})
+                | {"ingredient_count": len(r.get("ingredients", [])),
+                   "gluten_flags": len(gluten_check(r.get("ingredients")))})
         out.sort(key=lambda r: (not r["favourite"], r["name"].lower()))
         return out
 
@@ -651,6 +724,13 @@ class RecipeBook:
         recipe = self.get(recipe_id)
         del self.recipes[recipe["id"]]
         self._save()
+
+    def set_gluten_free(self, recipe_id: str, gluten_free: bool) -> dict[str, Any]:
+        recipe = self.get(recipe_id)
+        recipe["gluten_free"] = bool(gluten_free)
+        recipe["updated"] = time.time()
+        self._save()
+        return recipe
 
     def set_favourite(self, recipe_id: str, favourite: bool) -> dict[str, Any]:
         recipe = self.get(recipe_id)
@@ -793,7 +873,7 @@ class RecipeBook:
         return {"have_count": len(got), "need_count": needed, "have": got, "missing": missing}
 
     async def async_what_can_i_make(self, have: list[str], category: str | None = None, online: bool = True,
-                                    basics: bool = True) -> dict[str, Any]:
+                                    basics: bool = True, gluten_free: bool = False) -> dict[str, Any]:
         """Recipes that use what you have, fewest missing ingredients first."""
         have = [h.strip() for h in have if h and h.strip()]
         have_words = [w for w in (_words(h) for h in have) if w]
@@ -802,6 +882,10 @@ class RecipeBook:
         cats = _category_filter(category)
 
         def keep(recipe: dict[str, Any]) -> bool:
+            # Saved recipes must be marked gluten-free; online ones (no mark) must have no gluten-y ingredients.
+            if gluten_free and not (recipe.get("gluten_free") if "id" in recipe
+                                    else not gluten_check(recipe.get("ingredients"))):
+                return False
             return not cats or recipe.get("category") in cats
 
         saved = []
@@ -810,7 +894,7 @@ class RecipeBook:
                 continue
             m = self._match(r, have_words, basics)
             if m:
-                saved.append({**{k: r.get(k) for k in ("id", "name", "image", "family", "favourite", "author",
+                saved.append({**{k: r.get(k) for k in ("id", "name", "image", "family", "favourite", "author", "gluten_free",
                                                           "category", "source_name", "prep_minutes", "cook_minutes")},
                               **m})
         found: list[dict[str, Any]] = []

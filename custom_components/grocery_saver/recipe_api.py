@@ -17,7 +17,7 @@ from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 import homeassistant.helpers.config_validation as cv
 
 from .const import DOMAIN
-from .recipes import RecipeBook, RecipeError
+from .recipes import RecipeBook, RecipeError, gluten_check
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -43,6 +43,7 @@ RECIPE_SCHEMA = vol.Schema({
     vol.Optional("category"): vol.Any(None, str),
     vol.Optional("family"): bool,
     vol.Optional("favourite"): bool,
+    vol.Optional("gluten_free"): vol.Any(None, bool),
     vol.Optional("online_id"): vol.Any(None, str),
 }, extra=vol.REMOVE_EXTRA)
 
@@ -101,7 +102,10 @@ def ws_list(hass, connection, msg):
 @websocket_api.websocket_command({vol.Required("type"): "grocery_saver/recipes/get", vol.Required("recipe_id"): str})
 @callback
 def ws_get(hass, connection, msg):
-    _ws(hass, connection, msg, lambda: get_book(hass).get(msg["recipe_id"]))
+    def _do():
+        recipe = get_book(hass).get(msg["recipe_id"])
+        return {**recipe, "gluten_check": gluten_check(recipe.get("ingredients"))}
+    _ws(hass, connection, msg, _do)
 
 
 @websocket_api.websocket_command(
@@ -122,6 +126,16 @@ def ws_delete(hass, connection, msg):
 @callback
 def ws_favourite(hass, connection, msg):
     _ws(hass, connection, msg, lambda: get_book(hass).set_favourite(msg["recipe_id"], msg["favourite"]))
+
+
+@websocket_api.websocket_command({vol.Required("type"): "grocery_saver/recipes/gluten_free",
+                                  vol.Required("recipe_id"): str, vol.Required("gluten_free"): bool})
+@callback
+def ws_gluten_free(hass, connection, msg):
+    def _do():
+        recipe = get_book(hass).set_gluten_free(msg["recipe_id"], msg["gluten_free"])
+        return {**recipe, "gluten_check": gluten_check(recipe.get("ingredients"))}
+    _ws(hass, connection, msg, _do)
 
 
 @websocket_api.websocket_command({vol.Required("type"): "grocery_saver/recipes/search_online",
@@ -166,12 +180,13 @@ def ws_shopping_preview(hass, connection, msg):
 @websocket_api.websocket_command({vol.Required("type"): "grocery_saver/recipes/what_can_i_make",
                                   vol.Required("have"): [str], vol.Optional("category"): vol.Any(None, str),
                                   vol.Optional("online", default=True): bool,
-                                  vol.Optional("basics", default=True): bool})
+                                  vol.Optional("basics", default=True): bool,
+                                  vol.Optional("gluten_free", default=False): bool})
 @websocket_api.async_response
 async def ws_what_can_i_make(hass, connection, msg):
     try:
         connection.send_result(msg["id"], await get_book(hass).async_what_can_i_make(
-            msg["have"], msg.get("category"), msg["online"], msg["basics"]))
+            msg["have"], msg.get("category"), msg["online"], msg["basics"], msg["gluten_free"]))
     except RecipeError as err:
         connection.send_error(msg["id"], "recipe_error", str(err))
 
@@ -215,13 +230,24 @@ def ws_plan(hass, connection, msg):
                                   vol.Optional("days", default=7): vol.All(int, vol.Range(1, 14)),
                                   vol.Optional("meals", default="dinner"): vol.In(list(X.BUDGET_MEALS)),
                                   vol.Optional("keep", default=True): bool,
-                                  vol.Optional("avoid", default=[]): [str]})
+                                  vol.Optional("avoid", default=[]): [str],
+                                  vol.Optional("gluten_free", default=False): bool})
 @websocket_api.async_response
 async def ws_plan_budget(hass, connection, msg):
     try:
         res = await X.plan_budget(get_book(hass), _coord_or_none(hass), msg["start"], msg["budget"], msg["people"],
-                                  msg["days"], msg["meals"], msg["keep"], avoid=msg["avoid"])
+                                  msg["days"], msg["meals"], msg["keep"], avoid=msg["avoid"],
+                                  gluten_free=msg["gluten_free"])
         connection.send_result(msg["id"], res)
+    except RecipeError as err:
+        connection.send_error(msg["id"], "recipe_error", str(err))
+
+
+@websocket_api.websocket_command({vol.Required("type"): "grocery_saver/recipes/gluten_free_starters"})
+@websocket_api.async_response
+async def ws_gluten_free_starters(hass, connection, msg):
+    try:
+        connection.send_result(msg["id"], await X.add_gluten_free_starters(get_book(hass)))
     except RecipeError as err:
         connection.send_error(msg["id"], "recipe_error", str(err))
 
@@ -271,10 +297,12 @@ def ws_takeaway_delete(hass, connection, msg):
 
 @websocket_api.websocket_command({vol.Required("type"): "grocery_saver/recipes/plan_fill",
                                   vol.Required("start"): str, vol.Optional("days", default=7): int,
-                                  vol.Optional("meal", default="Dinner"): str})
+                                  vol.Optional("meal", default="Dinner"): str,
+                                  vol.Optional("gluten_free", default=False): bool})
 @callback
 def ws_plan_fill(hass, connection, msg):
-    _ws(hass, connection, msg, lambda: {"filled": X.plan_fill(get_book(hass), msg["start"], msg["days"], msg["meal"].title())})
+    _ws(hass, connection, msg, lambda: {"filled": X.plan_fill(get_book(hass), msg["start"], msg["days"], msg["meal"].title(),
+                                                              gluten_free=msg["gluten_free"])})
 
 
 @websocket_api.websocket_command({vol.Required("type"): "grocery_saver/recipes/plan_shopping",
@@ -285,15 +313,17 @@ def ws_plan_shopping(hass, connection, msg):
 
 
 @websocket_api.websocket_command({vol.Required("type"): "grocery_saver/recipes/surprise",
-                                  vol.Optional("category"): vol.Any(None, str)})
+                                  vol.Optional("category"): vol.Any(None, str),
+                                  vol.Optional("gluten_free", default=False): bool})
 @callback
 def ws_surprise(hass, connection, msg):
     from .recipes import _category_filter
 
     def _do():
-        pick = X.surprise(get_book(hass), _category_filter(msg.get("category")))
+        pick = X.surprise(get_book(hass), _category_filter(msg.get("category")), gluten_free=msg["gluten_free"])
         if not pick:
-            raise RecipeError("No saved recipes to pick from yet")
+            raise RecipeError("No gluten-free recipes to pick from yet" if msg["gluten_free"]
+                              else "No saved recipes to pick from yet")
         return pick
     _ws(hass, connection, msg, _do)
 
@@ -401,7 +431,8 @@ def _register_services(hass: HomeAssistant) -> None:
         if isinstance(have, str):
             have = re.split(r"[,\n]", have)
         try:
-            res = await book.async_what_can_i_make(have, call.data.get("category"), call.data["online"])
+            res = await book.async_what_can_i_make(have, call.data.get("category"), call.data["online"],
+                                                   gluten_free=call.data["gluten_free"])
         except RecipeError as err:
             raise ServiceValidationError(str(err)) from err
         return res
@@ -424,7 +455,8 @@ def _register_services(hass: HomeAssistant) -> None:
         start = call.data.get("start") or (today - timedelta(days=today.weekday())).isoformat()
         try:
             return await X.plan_budget(book, _coord_or_none(hass), str(start), call.data["budget"], call.data["people"],
-                                       call.data["days"], call.data["meals"], call.data["keep"])
+                                       call.data["days"], call.data["meals"], call.data["keep"],
+                                       gluten_free=call.data["gluten_free"])
         except RecipeError as err:
             raise ServiceValidationError(str(err)) from err
 
@@ -435,7 +467,8 @@ def _register_services(hass: HomeAssistant) -> None:
                            vol.Optional("start"): cv.string,
                            vol.Optional("days", default=7): vol.All(vol.Coerce(int), vol.Range(min=1, max=14)),
                            vol.Optional("meals", default="dinner"): vol.In(list(X.BUDGET_MEALS)),
-                           vol.Optional("keep", default=True): cv.boolean}),
+                           vol.Optional("keep", default=True): cv.boolean,
+                           vol.Optional("gluten_free", default=False): cv.boolean}),
         supports_response=SupportsResponse.OPTIONAL)
     hass.services.async_register(
         DOMAIN, "meal_plan_to_shopping_list", _plan_to_list,
@@ -446,7 +479,8 @@ def _register_services(hass: HomeAssistant) -> None:
         DOMAIN, "what_can_i_make", _what,
         schema=vol.Schema({vol.Required("have"): vol.Any(cv.string, [cv.string]),
                            vol.Optional("category"): cv.string,
-                           vol.Optional("online", default=True): cv.boolean}),
+                           vol.Optional("online", default=True): cv.boolean,
+                           vol.Optional("gluten_free", default=False): cv.boolean}),
         supports_response=SupportsResponse.ONLY)
     hass.services.async_register(
         DOMAIN, "recipe_import", _import,
@@ -485,8 +519,8 @@ async def async_setup_recipes(hass: HomeAssistant) -> None:
     book = RecipeBook(hass)
     await book.async_load()
     hass.data[DATA_BOOK] = book
-    for cmd in (ws_list, ws_get, ws_save, ws_delete, ws_favourite, ws_search_online, ws_online_recipe,
-                ws_import_url, ws_shopping_preview, ws_add_to_list, ws_what_can_i_make, ws_plan, ws_plan_budget, ws_plan_set, ws_takeaway, ws_takeaway_save, ws_takeaway_delete,
+    for cmd in (ws_list, ws_get, ws_save, ws_delete, ws_favourite, ws_gluten_free, ws_search_online, ws_online_recipe,
+                ws_import_url, ws_gluten_free_starters, ws_shopping_preview, ws_add_to_list, ws_what_can_i_make, ws_plan, ws_plan_budget, ws_plan_set, ws_takeaway, ws_takeaway_save, ws_takeaway_delete,
                 ws_plan_fill, ws_plan_shopping, ws_surprise, ws_cooked, ws_rate, ws_recently_bought, ws_cost, ws_scan,
                 ws_photo, ws_parse_text):
         websocket_api.async_register_command(hass, cmd)
