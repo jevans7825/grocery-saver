@@ -634,6 +634,7 @@ COMPARE_STYLE = {"card_mod": {"style": {
       th, td { padding: 5px 3px !important; }
       table:has(th) td:first-child { width: auto; min-width: 84px; }
       td small { font-size: 10.5px; }
+      td:not(:first-child) { white-space: normal !important; min-width: 44px; }
     """}}}
 
 comparison = {
