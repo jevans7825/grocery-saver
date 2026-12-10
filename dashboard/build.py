@@ -625,8 +625,19 @@ where_to_buy = {
 """,
 }
 
+# Four stores + item + gap is wide on a phone: tighter cells, and it scrolls sideways if still too wide.
+COMPARE_STYLE = {"card_mod": {"style": {
+    ".": MD_STYLE["card_mod"]["style"]["."],
+    "ha-markdown$": MD_STYLE["card_mod"]["style"]["ha-markdown$"] + """
+      :host { display: block; overflow-x: auto; }
+      table { font-size: 13px; }
+      th, td { padding: 6px 4px !important; }
+      table:has(th) td:first-child { width: auto; min-width: 84px; }
+      td small { font-size: 10.5px; }
+    """}}}
+
 comparison = {
-    "type": "markdown", **MD_STYLE,
+    "type": "markdown", **COMPARE_STYLE,
     "content": VERDICT_ICON + """
 {% set rows = state_attr('sensor.grocery_saver_items_to_buy','rows') or [] %}
 {% set stores = [('woolworths','Woolies'),('coles','Coles'),('aldi','Aldi'),('iga','IGA')] %}
