@@ -134,3 +134,43 @@ def test_parse_pasted_text_plain():
     from custom_components.grocery_saver.recipes import RecipeError
     with pytest.raises(RecipeError):
         X.parse_pasted_text("just some words")
+
+
+async def test_takeaway_in_plan(hass):
+    import pytest
+
+    from custom_components.grocery_saver.recipes import RecipeError
+
+    book, a, b, c = _book(hass)
+    places = X.takeaway_places(book)
+    jannah = next(p for p in places if p["name"] == "El Jannah")
+    assert jannah["icon"] == "🍗" and jannah["url"].startswith("https://")
+    assert len({p["id"] for p in places}) == len(places)
+    mine = X.takeaway_save(book, "Pho Corner", "Vietnamese", "phocorner.example.com.au/order")
+    assert mine["url"] == "https://phocorner.example.com.au/order" and mine["icon"] == "🍜"
+    with pytest.raises(RecipeError):
+        X.takeaway_save(book, "pho corner")
+    with pytest.raises(RecipeError):
+        X.takeaway_save(book, "Bad link", url="javascript:alert(1)")
+
+    X.plan_set(book, "2026-12-11", "Dinner", takeaway_id=jannah["id"])
+    X.plan_set(book, "2026-12-12", "Lunch", takeaway_id=mine["id"])
+    X.plan_set(book, "2026-12-08", "Dinner", a["id"])
+    week = X.plan_range(book, "2026-12-07")
+    assert week[4]["meals"]["Dinner"]["takeaway"] and week[4]["meals"]["Dinner"]["name"] == "El Jannah"
+    # Takeaway nights aren't filled with recipes and add nothing to the shopping
+    assert X.plan_fill(book, "2026-12-07", rng=random.Random(1)) == 5
+    assert X.plan_range(book, "2026-12-07")[4]["meals"]["Dinner"]["name"] == "El Jannah"
+    assert not [r for r in X.plan_shopping(book, "2026-12-07") if r["date"] == "2026-12-11"]
+    events = X.plan_events(book, date(2026, 12, 11), date(2026, 12, 12))
+    assert [e["summary"] for e in events][:2] == ["Dinner: Takeaway (El Jannah)", "Lunch: Takeaway (Pho Corner)"]
+
+    # Renaming the place updates the plan; deleting it keeps the planned night
+    X.takeaway_save(book, "Pho Corner Bankstown", "Vietnamese", place_id=mine["id"])
+    assert X.plan_range(book, "2026-12-07")[5]["meals"]["Lunch"]["name"] == "Pho Corner Bankstown"
+    X.takeaway_delete(book, jannah["id"])
+    assert all(p["id"] != jannah["id"] for p in X.takeaway_places(book))
+    assert X.plan_range(book, "2026-12-07")[4]["meals"]["Dinner"]["name"] == "El Jannah"
+    with pytest.raises(RecipeError):
+        X.plan_set(book, "2026-12-13", "Dinner", takeaway_id=jannah["id"])
+    await hass.async_block_till_done()

@@ -32,6 +32,107 @@ def _day(value: str) -> str:
         raise RecipeError(f"Not a date: {value}") from err
 
 
+# ------------------------------------------------------------------ takeaway
+
+# Starter list: chains with stores around Bankstown, plus the kinds of local shops the area is known for.
+# The family can add their own favourites (with the shop's own order link) and delete any of these.
+TAKEAWAY_STARTERS = [
+    ("El Jannah", "Charcoal chicken", "https://eljannah.com.au/locations/nsw/bankstown"),
+    ("Charcoal chicken", "Charcoal chicken", None),
+    ("Pho", "Vietnamese", None),
+    ("Lebanese", "Lebanese", None),
+    ("Pizza", "Pizza", None),
+    ("Domino's", "Pizza", "https://www.dominos.com.au/"),
+    ("Fish and chips", "Fish and chips", None),
+    ("Chinese", "Chinese", None),
+    ("Thai", "Thai", None),
+    ("Indian", "Indian", None),
+    ("Sushi", "Japanese", None),
+    ("Burgers", "Burgers", None),
+    ("McDonald's", "Burgers", "https://mcdonalds.com.au/order"),
+    ("Hungry Jack's", "Burgers", "https://www.hungryjacks.com.au/"),
+    ("KFC", "Chicken", "https://www.kfc.com.au/"),
+    ("Red Rooster", "Chicken", "https://www.redrooster.com.au/"),
+    ("Oporto", "Chicken", "https://www.oporto.com.au/"),
+    ("Nando's", "Chicken", "https://www.nandos.com.au/"),
+    ("Guzman y Gomez", "Mexican", "https://www.guzmanygomez.com.au/"),
+    ("Subway", "Sandwiches", "https://www.subway.com/en-AU"),
+]
+
+TAKEAWAY_ICONS = {
+    "charcoal chicken": "🍗", "chicken": "🍗", "vietnamese": "🍜", "lebanese": "🥙", "pizza": "🍕",
+    "fish and chips": "🐟", "chinese": "🥡", "thai": "🍛", "indian": "🍛", "japanese": "🍣", "burgers": "🍔",
+    "mexican": "🌯", "sandwiches": "🥖", "kebab": "🥙", "korean": "🍲", "italian": "🍝", "dessert": "🍨",
+}
+
+
+def _key(name: str) -> str:
+    return re.sub(r"[^a-z0-9]+", "", (name or "").lower())
+
+
+def takeaway_icon(kind: str | None) -> str:
+    return TAKEAWAY_ICONS.get((kind or "").strip().lower(), "🥡")
+
+
+def _place(name: str, kind: str | None, url: str | None, pid: str | None = None) -> dict[str, Any]:
+    return {"id": pid or uuid.uuid4().hex[:10], "name": name, "kind": kind or "", "url": url or "",
+            "icon": takeaway_icon(kind)}
+
+
+def takeaway_places(book: RecipeBook) -> list[dict[str, Any]]:
+    if book.takeaway is None:
+        book.takeaway = [_place(n, k, u, "s" + _key(n)[:12]) for n, k, u in TAKEAWAY_STARTERS]
+    return book.takeaway
+
+
+def _clean_url(url: str | None) -> str:
+    url = (url or "").strip()
+    if url and not re.match(r"^https?://", url, re.I):
+        url = "https://" + url
+    if url and not re.match(r"^https?://[\w.-]+\.[a-z]{2,}(?:[/?#]\S*)?$", url, re.I):
+        raise RecipeError("That order link doesn't look like a web address")
+    return url[:300]
+
+
+def takeaway_save(book: RecipeBook, name: str, kind: str | None = None, url: str | None = None,
+                  place_id: str | None = None) -> dict[str, Any]:
+    """Add a takeaway place, or change one (place_id)."""
+    name = (name or "").strip()[:60]
+    if not name:
+        raise RecipeError("Give the takeaway place a name")
+    places = takeaway_places(book)
+    url = _clean_url(url)
+    kind = (kind or "").strip()[:40]
+    if place_id:
+        for p in places:
+            if p["id"] == place_id:
+                p.update(name=name, kind=kind, url=url, icon=takeaway_icon(kind))
+                book._save()
+                return p
+        raise RecipeError("That takeaway place is gone")
+    if any(_key(p["name"]) == _key(name) for p in places):
+        raise RecipeError(f"{name} is already on the list")
+    place = _place(name, kind, url)
+    places.insert(0, place)
+    book._save()
+    return place
+
+
+def takeaway_delete(book: RecipeBook, place_id: str) -> None:
+    book.takeaway = [p for p in takeaway_places(book) if p["id"] != place_id]
+    book._save()
+
+
+def _takeaway_entry(book: RecipeBook, entry: dict[str, Any]) -> dict[str, Any]:
+    """A planned takeaway, using the place's current details (or what was saved if it was deleted)."""
+    place = next((p for p in takeaway_places(book) if p["id"] == entry.get("place_id")), None)
+    name = place["name"] if place else entry.get("name") or "Takeaway"
+    return {"takeaway": True, "place_id": entry.get("place_id"), "name": name,
+            "kind": place["kind"] if place else entry.get("kind", ""),
+            "url": place["url"] if place else entry.get("url", ""),
+            "icon": place["icon"] if place else takeaway_icon(entry.get("kind"))}
+
+
 # ------------------------------------------------------------------ meal plan
 
 
@@ -44,7 +145,9 @@ def plan_range(book: RecipeBook, start: str, days: int = 7) -> list[dict[str, An
         meals = {}
         for meal, entry in (book.plan.get(d) or {}).items():
             r = book.recipes.get(entry.get("recipe_id"))
-            if r:
+            if entry.get("takeaway"):
+                meals[meal] = _takeaway_entry(book, entry)
+            elif r:
                 meals[meal] = {"recipe_id": r["id"], "name": r["name"], "image": r.get("image"),
                                "category": r.get("category"), "servings": entry.get("servings") or r.get("servings")}
             elif entry.get("note"):
@@ -54,13 +157,19 @@ def plan_range(book: RecipeBook, start: str, days: int = 7) -> list[dict[str, An
 
 
 def plan_set(book: RecipeBook, day: str, meal: str, recipe_id: str | None = None,
-             servings: int | None = None, note: str | None = None) -> None:
+             servings: int | None = None, note: str | None = None, takeaway_id: str | None = None) -> None:
     day = _day(day)
     meal = meal.title()
     if meal not in MEALS:
         raise RecipeError(f"Meal must be one of {', '.join(MEALS)}")
     slots = book.plan.setdefault(day, {})
-    if recipe_id:
+    if takeaway_id:
+        place = next((p for p in takeaway_places(book) if p["id"] == takeaway_id), None)
+        if not place:
+            raise RecipeError("That takeaway place is gone")
+        slots[meal] = {"takeaway": True, "place_id": place["id"], "name": place["name"], "kind": place["kind"],
+                       "url": place["url"]}
+    elif recipe_id:
         recipe = book.get(recipe_id)
         slots[meal] = {"recipe_id": recipe["id"], "servings": servings or recipe.get("servings")}
     elif note:
@@ -146,6 +255,8 @@ def plan_events(book: RecipeBook, start: date, end: date) -> list[dict[str, Any]
                                   key=lambda kv: MEALS.index(kv[0]) if kv[0] in MEALS else 9):
             r = book.recipes.get(entry.get("recipe_id"))
             title = r["name"] if r else entry.get("note")
+            if entry.get("takeaway"):
+                title = f"Takeaway ({_takeaway_entry(book, entry)['name']})"
             if not title:
                 continue
             h, mi = MEAL_TIMES.get(meal, (18, 0))
