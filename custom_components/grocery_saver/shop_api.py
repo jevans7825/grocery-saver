@@ -17,7 +17,7 @@ _LOGGER = logging.getLogger(__name__)
 
 CARD_URL = "/grocery_saver_static/grocery-saver-shop-card.js"
 CARD_FILE = Path(__file__).parent / "www" / "grocery-saver-shop-card.js"
-STORES = {"": "", "any": "", "aldi": "Aldi", "woolworths": "Woolworths", "coles": "Coles"}
+STORES = {"": "", "any": "", "aldi": "Aldi", "woolworths": "Woolworths", "coles": "Coles", "iga": "IGA"}
 
 
 def _coord(hass: HomeAssistant):

@@ -1,4 +1,4 @@
-"""Supermarket search clients (Woolworths, Coles, Aldi).
+"""Supermarket search clients (Woolworths, Coles, Aldi, IGA).
 
 These use the same public endpoints the stores' own websites call when you
 search. They are unofficial and can change or be blocked without notice, so
@@ -19,6 +19,7 @@ from urllib.parse import quote
 import aiohttp
 
 from .compare import Product
+from .const import DEFAULT_IGA_STORE
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -282,7 +283,102 @@ class Aldi(StoreClient):
         return out
 
 
-CLIENTS: dict[str, type[StoreClient]] = {"woolworths": Woolworths, "coles": Coles, "aldi": Aldi}
+def _iga_unit(text: str | None) -> str | None:
+    """"$3.50/l" -> "$3.50 / 1L", "$0.60/100ml" -> "$0.60 / 100ml", "$1.13 each" -> "$1.13 / 1EA"."""
+    text = (text or "").strip()
+    if not text:
+        return None
+    m = re.match(r"^\$?([\d.,]+)\s*(?:/\s*(\d*)\s*([a-z]+)|(each|ea))$", text, re.I)
+    if not m:
+        return text
+    if m.group(4):
+        return f"${m.group(1)} / 1EA"
+    unit = m.group(3)
+    unit = "L" if unit.lower() == "l" else unit.lower()
+    return f"${m.group(1)} / {m.group(2) or 1}{unit}"
+
+
+IGA_IMAGES = "https://cdn.metcash.media/image/upload/f_auto,c_limit,w_320,q_auto/igashop/images"
+
+
+class IGA(StoreClient):
+    """IGA Shop Online. Prices are set per store, so this searches one store.
+
+    Only items on the list or watch list are looked up, same as the others.
+    """
+
+    store = "iga"
+    base = "https://www.igashop.com.au"
+
+    def __init__(self, session: aiohttp.ClientSession, store_id: str | None = None) -> None:
+        super().__init__(session)
+        self.store_id = str(store_id or DEFAULT_IGA_STORE).strip()
+
+    async def _search(self, query: str) -> list[Product]:
+        headers = {**BROWSER_HEADERS, "Accept": "application/json"}
+        url = f"{self.base}/api/storefront/stores/{quote(self.store_id)}/search"
+        params = {"q": query[:50], "take": "24", "misspelling": "true"}
+        async with self.session.get(url, params=params, headers=headers, timeout=TIMEOUT) as r:
+            if r.status == 404:
+                raise StoreError(f"iga: store {self.store_id} not found")
+            if r.status != 200:
+                raise StoreError(f"iga: HTTP {r.status}")
+            data = await r.json(content_type=None)
+        return self.parse(data)
+
+    @classmethod
+    def parse(cls, data: dict[str, Any]) -> list[Product]:
+        if not isinstance(data, dict) or "items" not in data:
+            raise StoreError("iga: unexpected response (no items)")
+        out: list[Product] = []
+        for p in data.get("items") or []:
+            if not p.get("available", True):
+                continue
+            price = p.get("priceNumeric")
+            if price is None:
+                continue
+            price = float(price)
+            if price <= 0:
+                continue
+            name = (p.get("name") or "").strip()
+            brand = (p.get("brand") or "").strip()
+            size = p.get("unitOfSize") or {}
+            amount, abbr = size.get("size"), (size.get("abbreviation") or "").strip()
+            if amount and abbr and not re.search(r"\d\s*" + re.escape(abbr) + r"\b", name, re.I):
+                num = f"{float(amount):g}"
+                name = f"{name} {num}{'L' if abbr.lower() == 'l' else abbr}"
+            elif amount and (size.get("type") == "each") and float(amount) > 1 and not re.search(r"\d", name):
+                name = f"{name} {float(amount):g} pack"
+            if brand and not name.lower().startswith(brand.lower()):
+                name = f"{brand} {name}"
+            tpr = p.get("tprPrice") or []
+            label = (p.get("priceLabel") or "").strip()
+            was = p.get("wasPriceNumeric") or p.get("wasPrice")
+            try:
+                was_v = float(str(was).replace("$", "").replace(",", "")) if was else None
+            except ValueError:
+                was_v = None
+            on_special = p.get("priceSource") == "tpr" and bool(label or any(t.get("effectiveUntil") for t in tpr if isinstance(t, dict)))
+            pid = str(p.get("productId") or p.get("sku") or "")
+            unit = _iga_unit(p.get("pricePerUnit"))
+            out.append(
+                Product(
+                    store="iga",
+                    product_id=pid,
+                    name=name,
+                    price=price,
+                    unit_price=unit,
+                    was_price=was_v if was_v and was_v > price else None,
+                    on_special=on_special or bool(was_v and was_v > price),
+                    url=f"{cls.base}/product/{_slug(p.get('name') or name)}-{pid}",
+                    brand=brand or None,
+                    image=f"{IGA_IMAGES}/{pid}" if pid else None,
+                )
+            )
+        return out
+
+
+CLIENTS: dict[str, type[StoreClient]] = {"woolworths": Woolworths, "coles": Coles, "aldi": Aldi, "iga": IGA}
 
 
 async def search_all(clients: dict[str, StoreClient], query: str) -> dict[str, Any]:

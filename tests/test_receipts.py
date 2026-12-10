@@ -26,7 +26,7 @@ def test_parse_and_helpers():
     assert r["store"].startswith("ALDI") and r["date"] == "2026-12-07" and r["total"] == 30.27
     assert [i["name"] for i in r["items"]] == ["Quilton Toilet Paper 18 Pack", "Reduced Fat Vanilla Ice Cream 2L", "Beef Scotch Fillet"]
     assert r["items"][2]["by_weight"] is True
-    assert store_key(r["store"]) == "aldi" and store_key("IGA Padstow") is None
+    assert store_key(r["store"]) == "aldi" and store_key("IGA Padstow") == "iga"
     assert query_for(r["items"][0]) == "Quilton toilet paper 18 pack"
     assert query_for(r["items"][1]) == "vanilla ice cream 2L"
 
@@ -131,6 +131,9 @@ def test_fix_date():
     assert fix_date("2026-12-07", date(2026, 7, 13)) == "2026-07-12"
     assert fix_date("2026-12-25", date(2026, 12, 7)) == "2026-12-07"
     assert fix_date(None, date(2026, 12, 7)) == "2026-12-07"
+    assert fix_date("2026-10-12", date(2026, 12, 10)) == "2026-12-10"  # 59 days old, but swapped is today
+    assert fix_date("2026-11-20", date(2026, 12, 10)) == "2026-11-20"  # can't be swapped
+    assert fix_date("2026-12-03", date(2026, 12, 10)) == "2026-12-03"  # recent: trusted
 
 
 def test_unsure_matches_not_counted():

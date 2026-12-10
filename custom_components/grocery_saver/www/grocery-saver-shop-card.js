@@ -7,8 +7,8 @@
   const esc = (s) =>
     String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const money = (n) => (n == null || isNaN(n) ? "" : "$" + Number(n).toFixed(2));
-  const STORE_COLOURS = { Aldi: "#1d4fa3", Woolworths: "#178841", Coles: "#e01a22" };
-  const STORES = [["", "Any"], ["aldi", "Aldi"], ["woolworths", "Woolies"], ["coles", "Coles"]];
+  const STORE_COLOURS = { Aldi: "#1d4fa3", Woolworths: "#178841", Coles: "#e01a22", IGA: "#e8590c" };
+  const STORES = [["", "Any"], ["aldi", "Aldi"], ["woolworths", "Woolies"], ["coles", "Coles"], ["iga", "IGA"]];
   const KEY_LIST = "grocery_saver_shop_list";
   const KEY_STORE = "grocery_saver_shop_at";
 
@@ -21,7 +21,7 @@
     border-radius:999px; padding:10px 16px; font: inherit; font-size:15px; font-weight:600; cursor:pointer; white-space:nowrap; }
   .chip.on { background: var(--chip-on, #7048e8); border-color: var(--chip-on, #7048e8); color:#fff; }
   .chip .n { opacity:.75; font-weight:500; margin-left:4px; }
-  .stores { display:grid; grid-template-columns: repeat(4, 1fr); gap:8px; }
+  .stores { display:grid; grid-template-columns: repeat(5, 1fr); gap:8px; }
   .stores .chip { text-align:center; padding:12px 4px; }
   .hero { border-radius:20px; padding:16px 18px; color:#fff; background: linear-gradient(135deg, #0f5132 0%, #198754 100%); }
   .hero .l { font-size:13px; font-weight:700; letter-spacing:.06em; text-transform:uppercase; opacity:.85; }
@@ -254,7 +254,7 @@
           <div class="c">${sub}${v.pricing ? " · checking prices…" : ""}</div></div>
         <div class="stores">${STORES.map(([k, n]) => {
           const on = (this._store || "") === k;
-          const col = { aldi: "#1d4fa3", woolworths: "#178841", coles: "#e01a22", "": "#495057" }[k];
+          const col = { aldi: "#1d4fa3", woolworths: "#178841", coles: "#e01a22", iga: "#e8590c", "": "#495057" }[k];
           return `<button class="chip ${on ? "on" : ""}" style="--chip-on:${col}" data-store="${k}">${n}</button>`;
         }).join("")}</div>
         ${groups}

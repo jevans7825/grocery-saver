@@ -1,7 +1,7 @@
 # Grocery Saver
 
 A Home Assistant custom integration that prices your shopping list at
-**Woolworths, Coles and Aldi** and tells you the cheapest single store, the
+**Woolworths, Coles, Aldi and IGA** and tells you the cheapest single store, the
 cheapest split across stores, and which items are on special.
 
 ## How it works
@@ -9,8 +9,9 @@ cheapest split across stores, and which items are on special.
 * Reads a to-do list (default `todo.shopping_list`) and re-prices it when the list changes, and every hour.
 * Searches each store's website for every item and picks the cheapest product whose name contains all the words of the item.
   Be specific for better matches: `Full cream milk 2L`, `Weet-Bix 1.2kg`.
+* **IGA** prices differ per store, so IGA is priced at one store you pick in the integration options ("IGA store number", default 21776 = IGA Condell Park). Numbers are the `retailerStoreId` values at igashop.com.au/api/storefront/stores. Like the other stores, only items on your lists and watch list are looked up.
 * Quantities: `2 x Milk 2L`, `Milk 2L x2` or `Milk 2L (2)`.
-* Search for a product on the dashboard (or `grocery_saver.search`) and tap a result to add it; it stays locked to that exact product at that store (`grocery_saver.add_search_result`). On lists that support descriptions you can also lock products by writing `coles=439693`, `woolworths=888137` or `aldi=398689` in the description.
+* Search for a product on the dashboard (or `grocery_saver.search`) and tap a result to add it; it stays locked to that exact product at that store (`grocery_saver.add_search_result`). On lists that support descriptions you can also lock products by writing `coles=439693`, `woolworths=888137` `aldi=398689` or `iga=726347` in the description.
 * **Specials check:** every price seen is remembered (change points, ~200 days). A special is only called a real deal if it's below the price the product usually sits at over the last 90 days (🔥 lowest in 90 days, ✅ below usual). Specials at the usual price, or with a "was" price never actually seen, are flagged ⚠️. Needs ~3 weeks of history per product before judging.
 * **Watch list** (`todo.grocery_saver_watch_list`): the things you buy regularly. Priced every night at 3:17 am, so price history builds and `sensor.grocery_saver_watch_list_deals` lists genuine deals on your regulars. Services `watch_from_list`, `refresh_watch`, `add_item` (with optional `store` + `product_id` lock); `add_search_result` takes `target: watch`.
 * **Different sizes:** if a store doesn't sell the size on your list (e.g. 3L milk), its closest size (within 4×) is used and compared on price per L / kg / each, flagged as e.g. "2L, not 3L".

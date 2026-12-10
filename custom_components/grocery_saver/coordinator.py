@@ -42,6 +42,7 @@ from .const import (
     CONF_UPDATE_MINUTES,
     DEFAULT_CACHE_HOURS,
     DEFAULT_STORES,
+    CONF_IGA_STORE,
     DEFAULT_TODO_ENTITY,
     DEFAULT_UPDATE_MINUTES,
     DOMAIN,
@@ -80,7 +81,9 @@ class GrocerySaverCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             update_interval=timedelta(minutes=int(opts.get(CONF_UPDATE_MINUTES, DEFAULT_UPDATE_MINUTES))),
         )
         session = async_create_clientsession(hass, cookie_jar=aiohttp.CookieJar())
-        self.clients: dict[str, StoreClient] = {s: CLIENTS[s](session) for s in self.stores}
+        self.clients: dict[str, StoreClient] = {
+            s: (CLIENTS[s](session, opts.get(CONF_IGA_STORE)) if s == "iga" else CLIENTS[s](session)) for s in self.stores
+        }
         self._store = Store[dict[str, Any]](hass, STORAGE_VERSION, f"{DOMAIN}.{entry.entry_id}.cache")
         # cache[store][query_lower] = {"t": epoch, "products": [dict, ...]}
         self._cache: dict[str, dict[str, dict[str, Any]]] = {s: {} for s in self.stores}
@@ -295,7 +298,7 @@ class GrocerySaverCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self.hass.bus.async_fire(f"{DOMAIN}_new_deals", {"deals": new})
         if not self.notify_service:
             return
-        names = {"woolworths": "Woolworths", "coles": "Coles", "aldi": "Aldi"}
+        names = STORE_NAMES
         lines = [
             f"{'🔥' if d['verdict'] == 'great' else '✅'} {d['item']}: ${d['price']:.2f} at {names.get(d['store'], d['store'])}"
             + (f" (usually ${d['usual']:.2f})" if d.get("usual") else "")
