@@ -214,12 +214,13 @@ def ws_plan(hass, connection, msg):
                                   vol.Required("people"): vol.All(vol.Coerce(int), vol.Range(1, 20)),
                                   vol.Optional("days", default=7): vol.All(int, vol.Range(1, 14)),
                                   vol.Optional("meals", default="dinner"): vol.In(list(X.BUDGET_MEALS)),
-                                  vol.Optional("keep", default=True): bool})
+                                  vol.Optional("keep", default=True): bool,
+                                  vol.Optional("avoid", default=[]): [str]})
 @websocket_api.async_response
 async def ws_plan_budget(hass, connection, msg):
     try:
         res = await X.plan_budget(get_book(hass), _coord_or_none(hass), msg["start"], msg["budget"], msg["people"],
-                                  msg["days"], msg["meals"], msg["keep"])
+                                  msg["days"], msg["meals"], msg["keep"], avoid=msg["avoid"])
         connection.send_result(msg["id"], res)
     except RecipeError as err:
         connection.send_error(msg["id"], "recipe_error", str(err))

@@ -29,6 +29,8 @@ RESPONSE = {
          "priceNumeric": 3.61, "priceLabel": "", "priceSource": "tpr", "tprPrice": [{"label": "", "markdown": 3.61}],
          "pricePerUnit": "$0.60/100ml", "available": True,
          "unitOfSize": {"abbreviation": "ml", "label": "Millilitre", "size": 600, "type": "millilitre"}},
+        {"name": "Green Chilli Punnet", "brand": "", "productId": "444", "priceNumeric": 40, "sellBy": "Each",
+         "available": True, "unitOfSize": {"abbreviation": "", "label": "Each", "size": 1, "type": "each"}},
         {"name": "Out Of Stock Thing", "brand": "X", "productId": "333", "priceNumeric": 1.0, "available": False},
     ],
 }
@@ -44,6 +46,8 @@ def test_iga_parse():
     assert milk.image.endswith("/igashop/images/726347")
     assert coke.on_special and coke.name == "Coca-Cola Classic Soft Drink Multipack Cans 24 pack"
     assert coke.unit_price == "$1.13 / 1EA"
+    # the $40 chilli punnet (IGA's own listing error) is skipped
+    assert "444" not in [p.product_id for p in out]
     # "tpr" with no label or end date is just IGA's everyday price, not a special
     assert not bottle.on_special and bottle.name == "Coca-Cola No Sugar Bottle 600mL"
 

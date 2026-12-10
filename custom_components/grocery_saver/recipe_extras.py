@@ -264,11 +264,12 @@ def _cheapest_rest(costs: dict[str, float], unused: set[str], skip: str, n: int)
 
 async def plan_budget(book: RecipeBook, coordinator, start: str, budget: float, people: int, days: int = 7,
                       meals: str = "dinner", keep: bool = True, rng: random.Random | None = None,
-                      cost_fn=None, max_candidates: int = 40) -> dict[str, Any]:
+                      cost_fn=None, max_candidates: int = 40, avoid: list[str] | None = None) -> dict[str, Any]:
     """Fill the week's meals for `people` so the groceries for them come in under `budget`.
 
-    Takeaway nights and notes are left alone. With keep=True meals already planned stay and their cost
-    counts towards the budget; otherwise they are replaced too. Costs are whole packs at the cheapest store
+    Takeaway nights and notes are left alone. With keep=True meals the family picked themselves stay and
+    their cost counts towards the budget; meals an earlier budget plan picked are always picked again.
+    `avoid` (the last picks, for "Try different meals") are only used when nothing else fits. Costs are whole packs at the cheapest store
     (same as "Cost to make"), so shared things like oil are counted for each recipe and the real shop is
     usually a bit less.
     """
@@ -324,7 +325,7 @@ async def plan_budget(book: RecipeBook, coordinator, start: str, budget: float, 
             entry = (book.plan.get(d) or {}).get(meal)
             if entry and (entry.get("takeaway") or entry.get("note")):
                 skipped += 1
-            elif entry and keep and entry.get("recipe_id") in book.recipes:
+            elif entry and keep and not entry.get("budget") and entry.get("recipe_id") in book.recipes:
                 kept.append({"date": d, "meal": meal, "recipe": book.recipes[entry["recipe_id"]],
                              "servings": entry.get("servings") or people})
             else:
@@ -363,6 +364,7 @@ async def plan_budget(book: RecipeBook, coordinator, start: str, budget: float, 
 
     # Pick: each meal must leave enough for the cheapest possible rest of the week.
     remaining = budget - kept_total
+    avoid_set = set(avoid or [])
     used = {k["recipe"]["id"] for k in kept}
     unused = set(costs) - used
     chosen: list[dict[str, Any]] = []
@@ -374,11 +376,15 @@ async def plan_budget(book: RecipeBook, coordinator, start: str, budget: float, 
         fresh = [i for i in ok_cat if i in unused]
         prev = chosen[-1]["recipe_id"] if chosen else None
         choices = fresh or [i for i in ok_cat if i != prev] or ok_cat
+        if avoid_set:
+            choices = [i for i in choices if i not in avoid_set] or choices
         fits = [i for i in choices if costs[i] + _cheapest_rest(costs, unused, i, left_after) <= remaining + 0.005]
         if fits:
             pick = rng.choices(fits, weights=[_score(book.recipes[i], today) for i in fits], k=1)[0]
         else:
-            pick = min(choices, key=lambda i: costs[i])
+            # Over budget whatever we pick: one of the cheapest few, so "Try different meals" still varies.
+            cheap = sorted(choices, key=lambda i: costs[i])[:3]
+            pick = rng.choice(cheap)
         unused.discard(pick)
         remaining -= costs[pick]
         r = book.recipes[pick]
@@ -394,6 +400,11 @@ async def plan_budget(book: RecipeBook, coordinator, start: str, budget: float, 
         "total": total, "left": round(budget - total, 2), "over": total > budget + 0.005,
         "picked": chosen, "kept": kept_rows, "skipped": skipped, "open": len(open_slots),
         "unpriced": sum(c["unpriced"] for c in chosen), "at": time.time(),
+        # Everything priced, for swapping a meal by hand.
+        "options": sorted(({"recipe_id": i, "name": book.recipes[i]["name"], "cost": round(c, 2),
+                            "category": book.recipes[i].get("category"), "image": book.recipes[i].get("image")}
+                           for i, c in costs.items()), key=lambda o: o["cost"]),
+        "recipe_count": len([r for r in book.recipes.values() if r.get("category") in cats]),
     }
     book.budget = {k: result[k] for k in ("start", "days", "budget", "people", "meals", "keep", "total", "left", "over", "at")}
     book._save()

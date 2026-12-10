@@ -208,10 +208,10 @@ async def test_plan_budget(hass):
 
     # Two people: costs halve, kept meals count, and a too-small budget picks the cheapest and says it's over.
     res2 = await X.plan_budget(book, None, "2026-12-14", 20, 2, rng=random.Random(1), cost_fn=cost_fn)
-    assert res2["open"] == 0 and len(res2["kept"]) == 6  # everything was already planned and kept
+    assert res2["open"] == 6 and not res2["kept"]  # earlier budget picks are picked again, not kept
     res3 = await X.plan_budget(book, None, "2026-12-14", 20, 2, keep=False, rng=random.Random(1), cost_fn=cost_fn)
     assert res3["over"] and len(res3["picked"]) == 6
-    assert sorted(p["name"] for p in res3["picked"]) == sorted(["Soup", "Fried rice", "Pasta bake", "Sausages", "Tacos", "Spag bol"])
+    assert "Steak night" not in {p["name"] for p in res3["picked"]}  # cheapest few each night
     assert X.plan_range(book, "2026-12-14")[0]["meals"]["Dinner"]["servings"] == 2
 
     with pytest.raises(RecipeError):
@@ -274,4 +274,35 @@ async def test_plan_budget_days(hass):
     assert "Dinner" not in X.plan_range(book, "2026-12-15", 1)[0]["meals"]
     with pytest.raises(RecipeError):
         await X.plan_budget(book, None, "2026-12-16", 50, 3, days=15, cost_fn=cost_fn)
+    await hass.async_block_till_done()
+
+
+async def test_plan_budget_try_again_and_options(hass):
+    book = RecipeBook(hass)
+    costs = {}
+    for i, name in enumerate(["A", "B", "C", "D", "E", "F", "G", "H"]):
+        r = book.save({"name": name, "category": "Dinner", "servings": 4, "ingredients": ["1 thing"]})
+        costs[r["id"]] = 10.0 + i
+
+    async def cost_fn(recipe, serves):
+        return {"total": costs[recipe["id"]], "unpriced": 0}
+
+    first = await X.plan_budget(book, None, "2026-12-14", 200, 4, days=3, rng=random.Random(1), cost_fn=cost_fn)
+    assert len(first["options"]) == 8 and first["options"][0]["cost"] == 10.0 and first["recipe_count"] == 8
+    # Budget picks are replaced on a re-run even with keep=True, and the last picks are avoided.
+    again = await X.plan_budget(book, None, "2026-12-14", 200, 4, days=3, rng=random.Random(1), cost_fn=cost_fn,
+                                avoid=[p["recipe_id"] for p in first["picked"]])
+    assert not again["kept"] and len(again["picked"]) == 3
+    assert not {p["recipe_id"] for p in again["picked"]} & {p["recipe_id"] for p in first["picked"]}
+    # A meal picked by hand is kept.
+    X.plan_set(book, "2026-12-14", "Dinner", recipe_id=first["options"][-1]["recipe_id"], servings=4)
+    third = await X.plan_budget(book, None, "2026-12-14", 200, 4, days=3, rng=random.Random(1), cost_fn=cost_fn)
+    assert [k["name"] for k in third["kept"]] == ["H"] and len(third["picked"]) == 2
+    # Over budget: still varies between the cheapest few.
+    seen = set()
+    for seed in range(8):
+        res = await X.plan_budget(book, None, "2026-12-21", 5, 4, days=1, rng=random.Random(seed), cost_fn=cost_fn)
+        assert res["over"]
+        seen.add(res["picked"][0]["name"])
+    assert seen <= {"A", "B", "C"} and len(seen) > 1
     await hass.async_block_till_done()

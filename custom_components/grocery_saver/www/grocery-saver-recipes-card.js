@@ -135,6 +135,11 @@
   .bud-row label { display:flex; flex-direction:column; gap:4px; font-size:13px; color: var(--secondary-text-color); }
   .money-in { display:flex; align-items:center; gap:4px; font-size:18px; color: var(--primary-text-color); }
   .money-in input { width:110px; font-size:18px; }
+  .cost-row { align-items:center; }
+  .swap-btn { border:1px solid var(--divider-color); background:none; color: var(--gs-accent); border-radius:999px; padding:3px 10px; cursor:pointer; font-size:12px; flex:0 0 auto; }
+  .swap { background: var(--card-background-color); border-radius:10px; padding:4px 8px 8px; margin:4px 0 8px; max-height:300px; overflow:auto; }
+  .swap-opt { display:flex; justify-content:space-between; gap:8px; font-size:14px; }
+  .swap-opt.dear > span:last-child { color: var(--error-color, #db4437); }
   .bud-bar { height:10px; border-radius:999px; background: var(--divider-color); overflow:hidden; }
   .bud-bar span { display:block; height:100%; background:#43a047; border-radius:999px; }
   .bud-bar.over span { background:#db4437; }
@@ -188,7 +193,7 @@
         making: false, made: null, have: null,
         weekStart: iso(monday(new Date())), plan: null, planBusy: false, picker: null, pickFilter: "",
         takeaway: null, takeawayEdit: false, taEditId: null, orderFor: null,
-        budgetForm: false, budgetBusy: false, budgetResult: null, budgetSaved: null, budgetDraft: null, budgetDays: null, groceryBudget: 0, budgetPeople: null,
+        budgetForm: false, budgetBusy: false, budgetResult: null, budgetSaved: null, budgetDraft: null, budgetDays: null, budgetLast: null, swapFor: null, groceryBudget: 0, budgetPeople: null,
         weekList: null, cost: null, costing: false, cookedForm: false, planForm: false, scanning: false,
         cook: null, timers: [],
       };
@@ -608,7 +613,10 @@
       if (!(budget > 0)) return this.toast("Type a budget first, like 150");
       this.set({ budgetBusy: true, budgetResult: null, picker: null, orderFor: null });
       try {
-        const r = await this.ws("plan_budget", { start, days, budget, people, meals, keep });
+        const args = { start, days, budget, people, meals, keep };
+        const r = await this.ws("plan_budget", args);
+        this.s.budgetLast = args;
+        this.s.swapFor = null;
         this.s.budgetForm = false;
         this.s.weekStart = iso(monday(new Date(start + "T12:00")));
         this.s.budgetDraft = null;
@@ -616,6 +624,58 @@
         this.s.budgetBusy = false;
         await this.loadPlan();
       } catch (e) { this.set({ budgetBusy: false }); this.toast(e.message || String(e)); }
+    }
+
+    async budgetAgain() {
+      const last = this.s.budgetLast, prev = this.s.budgetResult;
+      if (!last) return this.set({ budgetForm: true, budgetResult: null });
+      this.set({ budgetBusy: true, swapFor: null });
+      try {
+        const r = await this.ws("plan_budget", { ...last, avoid: (prev && prev.picked || []).map((p) => p.recipe_id) });
+        this.s.budgetResult = r;
+        this.s.budgetBusy = false;
+        const before = (prev && prev.picked || []).map((p) => p.recipe_id).join();
+        if (before === r.picked.map((p) => p.recipe_id).join()) this.toast("Those are the only meals that work. Swap one by hand, or add more recipes.");
+        await this.loadPlan();
+      } catch (e) { this.set({ budgetBusy: false }); this.toast(e.message || String(e)); }
+    }
+
+    async budgetSwap(i, choice) {
+      const r = this.s.budgetResult;
+      const rows = this.budgetRows(r);
+      const row = rows[i];
+      if (!row) return;
+      try {
+        if (choice === "leftovers") {
+          await this.ws("plan_set", { date: row.date, meal: row.meal, note: "Leftovers" });
+          Object.assign(row, { recipe_id: null, name: "Leftovers", cost: 0, mine: true });
+        } else {
+          const o = r.options.find((x) => x.recipe_id === choice);
+          await this.ws("plan_set", { date: row.date, meal: row.meal, recipe_id: o.recipe_id, servings: r.people });
+          Object.assign(row, { recipe_id: o.recipe_id, name: o.name, cost: o.cost, mine: true });
+        }
+        r.total = Math.round(rows.reduce((a, x) => a + (x.cost || 0), 0) * 100) / 100;
+        r.left = Math.round((r.budget - r.total) * 100) / 100;
+        r.over = r.total > r.budget + 0.005;
+        this.s.swapFor = null;
+        await this.loadPlan();
+      } catch (e) { this.toast(e.message || String(e)); }
+    }
+
+    budgetRows(r) {
+      if (!r._rows) r._rows = [...(r.kept || []), ...(r.picked || [])].sort((a, b) => (a.date + a.meal).localeCompare(b.date + b.meal));
+      return r._rows;
+    }
+
+    renderSwap(r, row) {
+      const cats = row.meal === "Breakfast" ? ["Breakfast"] : ["Lunch", "Dinner"];
+      const opts = (r.options || []).filter((o) => cats.includes(o.category) && o.recipe_id !== row.recipe_id);
+      const inPlan = new Set(this.budgetRows(r).map((x) => x.recipe_id));
+      const diff = (c) => { const d = c - (row.cost || 0); return d === 0 ? "same" : `${d > 0 ? "+" : "−"}${money(Math.abs(d))}`; };
+      return `<div class="swap">${opts.map((o) => `<div class="pick swap-opt ${r.total + o.cost - (row.cost || 0) > r.budget ? "dear" : ""}" data-swap-pick="${esc(o.recipe_id)}">
+          <span>${esc(o.name)}${inPlan.has(o.recipe_id) ? ' <span class="sub">(also on another night)</span>' : ""}</span><span>${money(o.cost)} <span class="sub">${diff(o.cost)}</span></span></div>`).join("")}
+        ${row.name !== "Leftovers" ? `<div class="pick swap-opt" data-swap-pick="leftovers"><span>🍱 Leftovers night</span><span>$0.00 <span class="sub">${diff(0)}</span></span></div>` : ""}
+        <div class="hint">Red = goes over the budget. Want more choice? Add recipes in Find recipes.</div></div>`;
     }
 
     renderBudget() {
@@ -639,7 +699,7 @@
       const r = s.budgetResult;
       if (!r || !inWeek(r.start, s.weekStart)) return "";
       const day = (x) => new Date(x.date + "T12:00").toLocaleDateString(undefined, { weekday: "short" });
-      const rows = [...(r.kept || []), ...(r.picked || [])].sort((a, b) => (a.date + a.meal).localeCompare(b.date + b.meal));
+      const rows = this.budgetRows(r);
       const pct = Math.min(100, Math.round((r.total / r.budget) * 100));
       const notes = [];
       if (r.skipped) notes.push(`${r.skipped} takeaway or note ${r.skipped === 1 ? "night" : "nights"} left out`);
@@ -647,11 +707,12 @@
       if (r.open > r.picked.length) notes.push(`${r.open - r.picked.length} meal${r.open - r.picked.length === 1 ? "" : "s"} left empty (not enough recipes for that meal)`);
       return `<div class="box"><h3>${r.over ? "⚠️" : "✅"} ${rows.length} meal${rows.length === 1 ? "" : "s"} for ${r.people}${r.days ? `, ${esc(budgetSpan(r.start, r.days))}` : ""}: ${money(r.total)} of ${money(r.budget)}</h3>
         <div class="bud-bar ${r.over ? "over" : ""}"><span style="width:${pct}%"></span></div>
-        <div class="sub" style="margin:6px 0 8px">${r.over ? `${money(-r.left)} over. Your cheapest recipes still add up to more than the budget. Try fewer meals, or add some cheaper recipes.` : `${money(r.left)} to spare`}</div>
-        ${rows.map((x) => `<div class="cost-row"><span>${day(x)} ${x.meal === "Dinner" ? "" : `${x.meal.toLowerCase()} `}· ${esc(x.name)}${x.kept ? ' <span class="sub">(kept)</span>' : ""}</span><span>${x.cost == null ? "?" : money(x.cost)}</span></div>`).join("")}
+        <div class="sub" style="margin:6px 0 8px">${r.over ? `${money(-r.left)} over. With ${r.recipe_count || "your"} recipe${r.recipe_count === 1 ? "" : "s"} for these meals, the cheapest ones for ${r.people} still cost more than ${money(r.budget)}. Swap a night for Leftovers, raise the budget, or add cheaper recipes in Find recipes.` : `${money(r.left)} to spare`}</div>
+        ${rows.map((x, i) => `<div class="cost-row"><span>${day(x)} ${x.meal === "Dinner" ? "" : `${x.meal.toLowerCase()} `}· ${esc(x.name)}${x.kept ? ' <span class="sub">(kept)</span>' : x.mine ? ' <span class="sub">(your pick)</span>' : ""}</span><span>${x.cost == null ? "?" : money(x.cost)}</span>
+          <button class="swap-btn" data-swap="${i}">${s.swapFor === i ? "Close" : "Swap"}</button></div>${s.swapFor === i ? this.renderSwap(r, x) : ""}`).join("")}
         <div class="hint">${notes.length ? notes.join(" · ") + ". " : ""}Costs are whole packs at the cheapest store, so things shared between recipes (oil, garlic…) are counted twice and the real shop usually comes in a bit under.</div>
         <div class="actions"><button class="btn" data-week-list><ha-icon icon="mdi:cart-plus"></ha-icon>Shopping for the week</button>
-          <button class="btn ghost" data-bud-again>🎲 Try different meals</button><button class="btn ghost" data-bud-close>Close</button></div></div>`;
+          <button class="btn ghost" data-bud-again ${s.budgetBusy ? "disabled" : ""}>${s.budgetBusy ? '<span class="spin"></span> Picking…' : "🎲 Try different meals"}</button><button class="btn ghost" data-bud-edit>Change budget</button><button class="btn ghost" data-bud-close>Close</button></div></div>`;
     }
 
     async weekToList() {
@@ -1228,7 +1289,10 @@
       on("[data-bud-open]", () => this.set({ budgetForm: true, budgetResult: null, picker: null, orderFor: null, weekList: null }));
       on("[data-bud-cancel]", () => this.set({ budgetForm: false }));
       on("[data-bud-close]", () => this.set({ budgetResult: null }));
-      on("[data-bud-again]", () => this.set({ budgetForm: true, budgetResult: null }));
+      on("[data-bud-again]", () => this.budgetAgain());
+      on("[data-bud-edit]", () => this.set({ budgetForm: true, budgetResult: null, swapFor: null }));
+      on("[data-swap]", (el) => { const i = Number(el.dataset.swap); this.set({ swapFor: this.s.swapFor === i ? null : i }); });
+      on("[data-swap-pick]", (el) => this.budgetSwap(this.s.swapFor, el.dataset.swapPick));
       on("[data-bud-go]", () => this.planBudget());
       on("[data-bud-days]", (el) => {
         this.saveBudgetDraft();
