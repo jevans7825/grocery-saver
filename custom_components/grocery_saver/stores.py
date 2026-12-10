@@ -298,6 +298,8 @@ def _iga_unit(text: str | None) -> str | None:
     return f"${m.group(1)} / {m.group(2) or 1}{unit}"
 
 
+IGA_PRODUCE_PACK = re.compile(r"\b(?:punnet|bunch|loose|each)\b", re.I)
+IGA_PRODUCE_MAX = 20.0
 IGA_IMAGES = "https://cdn.metcash.media/image/upload/f_auto,c_limit,w_320,q_auto/igashop/images"
 
 
@@ -342,6 +344,10 @@ class IGA(StoreClient):
                 continue
             name = (p.get("name") or "").strip()
             brand = (p.get("brand") or "").strip()
+            if price >= IGA_PRODUCE_MAX and not p.get("pricePerUnit") and IGA_PRODUCE_PACK.search(name):
+                # Some stores list loose produce at a nonsense price (a $40 punnet of chillies). Skip it so
+                # the other stores' price is used instead of wrecking a recipe's cost.
+                continue
             size = p.get("unitOfSize") or {}
             amount, abbr = size.get("size"), (size.get("abbreviation") or "").strip()
             if amount and abbr and not re.search(r"\d\s*" + re.escape(abbr) + r"\b", name, re.I):
