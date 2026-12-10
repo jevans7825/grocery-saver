@@ -306,3 +306,44 @@ async def test_plan_budget_try_again_and_options(hass):
         seen.add(res["picked"][0]["name"])
     assert seen <= {"A", "B", "C"} and len(seen) > 1
     await hass.async_block_till_done()
+
+
+async def test_gluten_free_planning(hass):
+    import pytest
+
+    from custom_components.grocery_saver.recipes import RecipeError
+
+    book = RecipeBook(hass)
+    prices = {}
+    gf_ids = set()
+    for name, cost, gf in [("Roast chicken", 20.0, True), ("Beef stir fry", 14.0, True), ("Lamb koftas", 16.0, True),
+                           ("Spag bol", 10.0, False), ("Pasta bake", 9.0, False), ("Fish tacos", 12.0, True)]:
+        r = book.save({"name": name, "category": "Dinner", "servings": 4, "ingredients": ["1 thing"],
+                       "gluten_free": gf})
+        prices[r["id"]] = cost
+        if gf:
+            gf_ids.add(r["id"])
+
+    async def cost_fn(recipe, serves):
+        return {"total": prices[recipe["id"]], "unpriced": 0}
+
+    res = await X.plan_budget(book, None, "2026-12-14", 200, 4, days=4, rng=random.Random(2), cost_fn=cost_fn,
+                              gluten_free=True)
+    assert {p["recipe_id"] for p in res["picked"]} == gf_ids
+    assert {o["recipe_id"] for o in res["options"]} == gf_ids
+    assert res["gluten_free"] and book.budget["gluten_free"] and res["recipe_count"] == 4
+
+    filled_book = RecipeBook(hass)
+    filled_book.recipes = book.recipes
+    filled = X.plan_fill(filled_book, "2026-12-21", gluten_free=True, rng=random.Random(1))
+    assert filled == 7
+    week = X.plan_range(filled_book, "2026-12-21")
+    assert {d["meals"]["Dinner"]["recipe_id"] for d in week} <= gf_ids
+    for _ in range(10):
+        assert X.surprise(book, {"Dinner"}, gluten_free=True)["id"] in gf_ids
+
+    none = RecipeBook(hass)
+    none.save({"name": "Spag bol", "category": "Dinner", "ingredients": ["500g spaghetti"]})
+    with pytest.raises(RecipeError, match="gluten-free"):
+        await X.plan_budget(none, None, "2026-12-14", 100, 4, cost_fn=cost_fn, gluten_free=True)
+    await hass.async_block_till_done()

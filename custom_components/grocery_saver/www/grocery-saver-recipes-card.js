@@ -78,6 +78,10 @@
   .tile .meta { font-size:12px; color: var(--secondary-text-color); margin-top:4px; }
   .badge { position:absolute; top:8px; left:8px; background: rgba(0,0,0,.6); color:#fff; font-size:11px; padding:3px 8px; border-radius:999px; display:flex; align-items:center; gap:3px; }
   .badge ha-icon { --mdc-icon-size:13px; }
+  .gf-box { border-left:4px solid #c9a227; }
+  .gf-box .gf-line { font-size:14px; margin:4px 0; }
+  .gf-box .gf-line b { font-weight:600; }
+  .chip.gf.on { background:#c9a227; border-color:#c9a227; }
   .fav { position:absolute; top:6px; right:8px; color:#ffca28; --mdc-icon-size:20px; filter: drop-shadow(0 1px 2px rgba(0,0,0,.6)); }
   .empty { text-align:center; padding:30px 10px; color: var(--secondary-text-color); }
   .empty > ha-icon { --mdc-icon-size:48px; display:block; margin:0 auto 8px; opacity:.5; }
@@ -186,6 +190,7 @@
       this.attachShadow({ mode: "open" });
       this.s = {
         view: "list", recipes: [], loaded: false, filter: "", cat: "", onlyFamily: false,
+        gf: localStorage.getItem("gs_recipes_gf") === "1",
         recipe: null, online: false, servings: null, rows: [], done: {},
         query: "", results: [], searching: false, importUrl: "", importing: false,
         draft: null, toast: "", error: "", busy: false,
@@ -340,7 +345,7 @@
       this.set({ making: true, error: "", made: null });
       try {
         const res = await this.ws("what_can_i_make", { have, category: this.s.makeCat || null,
-          online: this.s.makeOnline, basics: this.s.basics });
+          online: this.s.makeOnline, basics: this.s.basics, gluten_free: this.s.gf });
         this.set({ making: false, made: res });
       } catch (e) { this.set({ making: false, error: e.message || String(e) }); }
     }
@@ -370,6 +375,7 @@
           <div class="chips">${types.map(([v, l]) => `<button class="chip ${s.makeCat === v ? "on" : ""}" data-make-cat="${v}">${l}</button>`).join("")}</div>
           <label class="toggle"><input type="checkbox" data-basics ${s.basics ? "checked" : ""}> I have the basics (oil, butter, flour, sugar, eggs, milk, garlic, spices)</label>
           <label class="toggle"><input type="checkbox" data-online-toggle ${s.makeOnline ? "checked" : ""}> Also search online recipes</label>
+          <label class="toggle"><input type="checkbox" data-gf ${s.gf ? "checked" : ""}> 🌾 Gluten-free only</label>
           <div class="actions"><button class="btn" data-make ${s.making ? "disabled" : ""}>${s.making ? '<span class="spin"></span> Looking…' : '<ha-icon icon="mdi:chef-hat"></ha-icon>Find recipes I can make'}</button></div>
         </div>
         ${s.error ? `<div class="err">${esc(s.error)}</div>` : ""}
@@ -415,6 +421,9 @@
         category: v("category"),
         family: root.querySelector('[name="family"]')?.checked || false,
       };
+      const gf = root.querySelector('[name="gluten_free"]');
+      // A new recipe left unticked: let the name and tags decide ("GF brownies").
+      if (gf) recipe.gluten_free = gf.checked ? true : (this.s.draft?.id || this.s.draft?.gluten_free === false ? false : null);
       this.s.draft = { ...recipe };
       return recipe;
     }
@@ -433,9 +442,46 @@
       this.set({ view: "list", recipe: null });
     }
 
+    toggleGf() {
+      const gf = !this.s.gf;
+      localStorage.setItem("gs_recipes_gf", gf ? "1" : "0");
+      this.set({ gf, made: null });
+    }
+
+    gfChip() {
+      return `<button class="chip gf ${this.s.gf ? "on" : ""}" data-gf>🌾 Gluten-free only</button>`;
+    }
+
+    async markGlutenFree() {
+      const r = await this.ws("gluten_free", { recipe_id: this.s.recipe.id, gluten_free: !this.s.recipe.gluten_free });
+      this.set({ recipe: r });
+      this.toast(r.gluten_free ? "🌾 Marked gluten-free" : "No longer marked gluten-free");
+      this.load();
+    }
+
+    renderGluten(r) {
+      if (this.s.online || !r.id) return "";
+      const flags = r.gluten_check || [];
+      const lines = flags.map((f) => `<div class="gf-line">⚠️ <b>${esc(f.line)}</b> → ${esc(f.swap)}</div>`).join("");
+      if (r.gluten_free) {
+        return flags.length ? `<div class="box gf-box"><h3>🌾 Check these are gluten-free</h3>${lines}
+          <div class="hint">These usually have gluten. Buy the gluten-free version, or use the swap.</div></div>` : "";
+      }
+      if (!flags.length) {
+        return `<div class="box gf-box"><h3>🌾 Could be gluten-free</h3>
+          <div class="hint" style="margin-top:0">Nothing in the ingredients usually has gluten. Check labels on sauces and stock, then mark it so it shows up in gluten-free plans.</div>
+          <div class="actions"><button class="btn ghost" data-mark-gf>🌾 Mark gluten-free</button></div></div>`;
+      }
+      if (flags.length <= 5) {
+        return `<div class="box gf-box"><h3>🌾 Make it gluten-free</h3>${lines}
+          <div class="hint">Swap these, then edit the recipe and tick Gluten-free.</div></div>`;
+      }
+      return "";
+    }
+
     async favourite() {
       const r = await this.ws("favourite", { recipe_id: this.s.recipe.id, favourite: !this.s.recipe.favourite });
-      this.set({ recipe: r });
+      this.set({ recipe: { ...r, gluten_check: this.s.recipe.gluten_check } });
       this.load();
     }
 
@@ -576,8 +622,8 @@
 
     async planFill() {
       this.set({ planBusy: true });
-      const r = await this.ws("plan_fill", { start: this.s.weekStart, days: 7, meal: "Dinner" });
-      this.toast(r.filled ? `🎲 Picked ${r.filled} dinner${r.filled > 1 ? "s" : ""}` : "No empty dinners to fill (or no dinner recipes saved yet)");
+      const r = await this.ws("plan_fill", { start: this.s.weekStart, days: 7, meal: "Dinner", gluten_free: this.s.gf });
+      this.toast(r.filled ? `🎲 Picked ${r.filled}${this.s.gf ? " gluten-free" : ""} dinner${r.filled > 1 ? "s" : ""}` : `No empty dinners to fill (or no ${this.s.gf ? "gluten-free " : ""}dinner recipes saved yet)`);
       this.s.planBusy = false;
       await this.loadPlan();
     }
@@ -589,6 +635,7 @@
         people: this.s.budgetPeople || b.people || 4,
         meals: b.meals || "dinner",
         keep: b.keep !== undefined ? b.keep : true,
+        gf: b.gf !== undefined ? b.gf : !!(b.gluten_free || this.s.gf),
         days: this.s.budgetDays || b.days || 7,
         // this week: from today; another week: from its Monday
         from: (this.s.budgetDraft && this.s.budgetDraft.from) || (this.s.weekStart === iso(monday(new Date())) ? iso(new Date()) : this.s.weekStart),
@@ -599,6 +646,7 @@
       // keep what's typed while a −/+ re-renders the form
       const v = (n) => this.shadowRoot.querySelector(`[name="${n}"]`);
       this.s.budgetDraft = { budget: Number(v("bud-amount").value) || "", keep: v("bud-keep").checked, meals: v("bud-meals").value,
+        gf: v("bud-gf").checked,
         from: v("bud-from").value || null };
     }
 
@@ -608,12 +656,13 @@
       const people = Number(this.s.budgetPeople || this.budgetDefaults().people);
       const meals = root.querySelector('[name="bud-meals"]').value;
       const keep = root.querySelector('[name="bud-keep"]').checked;
+      const gluten_free = root.querySelector('[name="bud-gf"]').checked;
       const start = root.querySelector('[name="bud-from"]').value || this.s.weekStart;
       const days = Number(this.s.budgetDays || this.budgetDefaults().days);
       if (!(budget > 0)) return this.toast("Type a budget first, like 150");
       this.set({ budgetBusy: true, budgetResult: null, picker: null, orderFor: null });
       try {
-        const args = { start, days, budget, people, meals, keep };
+        const args = { start, days, budget, people, meals, keep, gluten_free };
         const r = await this.ws("plan_budget", args);
         this.s.budgetLast = args;
         this.s.swapFor = null;
@@ -691,6 +740,7 @@
           <span class="sub" style="padding-bottom:6px">${esc(budgetSpan(d.from, d.days))}</span></div>
           <div class="row" style="margin-top:10px"><select name="bud-meals">${[["dinner", "Dinners"], ["lunch_dinner", "Lunches and dinners"], ["all", "Breakfast, lunch and dinner"]].map(([v, l]) => `<option value="${v}" ${v === d.meals ? "selected" : ""}>${l}</option>`).join("")}</select></div>
           <label class="toggle"><input type="checkbox" name="bud-keep" ${d.keep ? "checked" : ""}> Keep meals already planned (their cost counts)</label>
+          <label class="toggle"><input type="checkbox" name="bud-gf" ${d.gf ? "checked" : ""}> 🌾 Gluten-free meals only (${s.recipes.filter((r) => r.gluten_free).length} recipes)</label>
           <div class="hint">Plans ${d.days} day${d.days === 1 ? "" : "s"}. Picks from your saved recipes, sized for ${people} ${people === 1 ? "person" : "people"}, priced at the cheapest store. Takeaway nights and notes stay as they are.${s.groceryBudget && !s.budgetSaved ? ` Started from your weekly grocery budget.` : ""}</div>
           <div class="actions"><button class="btn" data-bud-go ${s.budgetBusy ? "disabled" : ""}>${s.budgetBusy ? '<span class="spin"></span> Pricing recipes…' : "Plan meals"}</button>
           <button class="btn ghost" data-bud-cancel ${s.budgetBusy ? "disabled" : ""}>Cancel</button></div>
@@ -702,6 +752,7 @@
       const rows = this.budgetRows(r);
       const pct = Math.min(100, Math.round((r.total / r.budget) * 100));
       const notes = [];
+      if (r.gluten_free) notes.push(`🌾 gluten-free recipes only${r.kept && r.kept.length ? " (meals you kept are left as they are)" : ""}`);
       if (r.skipped) notes.push(`${r.skipped} takeaway or note ${r.skipped === 1 ? "night" : "nights"} left out`);
       if (r.unpriced) notes.push(`${r.unpriced} ingredient${r.unpriced === 1 ? "" : "s"} couldn't be priced`);
       if (r.open > r.picked.length) notes.push(`${r.open - r.picked.length} meal${r.open - r.picked.length === 1 ? "" : "s"} left empty (not enough recipes for that meal)`);
@@ -770,7 +821,7 @@
     async surpriseMe() {
       try {
         const cat = this.s.cat === "" ? null : this.s.cat;
-        const r = await this.ws("surprise", { category: cat });
+        const r = await this.ws("surprise", { category: cat, gluten_free: this.s.gf });
         this.toast(`🎲 How about ${r.name}?`);
         await this.show(r, false);
       } catch (e) { this.toast(e.message || String(e)); }
@@ -904,7 +955,7 @@
     }
 
     tile(r, online) {
-      const meta = [r.rating ? "★".repeat(r.rating) : "", mins((r.prep_minutes || 0) + (r.cook_minutes || 0)), r.family ? (r.author ? `From ${r.author}` : "Family") : r.source_name]
+      const meta = [r.gluten_free ? "🌾 GF" : "", r.rating ? "★".repeat(r.rating) : "", mins((r.prep_minutes || 0) + (r.cook_minutes || 0)), r.family ? (r.author ? `From ${r.author}` : "Family") : r.source_name]
         .filter(Boolean).join(" · ");
       return `<div class="tile" data-${online ? "online" : "open"}="${esc(online ? r.online_id : r.id)}">
         <div class="pic" style="${safeUrl(r.image) ? `background-image:url('${esc(safeUrl(r.image))}')` : ""}">${safeUrl(r.image) ? "" : '<ha-icon icon="mdi:silverware-fork-knife"></ha-icon>'}</div>
@@ -921,7 +972,7 @@
       const f = s.filter.toLowerCase();
       const list = s.recipes.filter((r) =>
         (!f || r.name.toLowerCase().includes(f) || (r.tags || []).some((t) => t.toLowerCase().includes(f)) || (r.author || "").toLowerCase().includes(f))
-        && (!s.cat || r.category === s.cat) && (!s.onlyFamily || r.family));
+        && (!s.cat || r.category === s.cat) && (!s.onlyFamily || r.family) && (!s.gf || r.gluten_free));
       if (!s.recipes.length) {
         return `<div class="empty"><ha-icon icon="mdi:book-open-page-variant-outline"></ha-icon>
           No recipes yet.<br>Add a family recipe, or find one online.
@@ -937,20 +988,21 @@
           <button class="chip ${!s.cat ? "on" : ""}" data-cat="">All ${s.recipes.length}</button>
           ${CATS.filter(([c]) => count(c)).map(([c, i]) => `<button class="chip ${s.cat === c ? "on" : ""}" data-cat="${c}">${i} ${c} ${count(c)}</button>`).join("")}
           <button class="chip ${s.onlyFamily ? "on" : ""}" data-family>❤️ Family</button>
+          <button class="chip gf ${s.gf ? "on" : ""}" data-gf>🌾 Gluten-free ${s.recipes.filter((r) => r.gluten_free).length}</button>
         </div>
         ${groups.length ? groups.map(([c, rs]) => `<h3 class="cat">${catIcon(c)} ${c} <span class="sub">${rs.length}</span></h3>
-          <div class="grid">${rs.map((r) => this.tile(r, false)).join("")}</div>`).join("") : `<div class="empty">Nothing matches.</div>`}`;
+          <div class="grid">${rs.map((r) => this.tile(r, false)).join("")}</div>`).join("") : `<div class="empty">Nothing matches.${s.gf ? " Gluten-free only is on: tap 🌾 to show everything, or open a recipe and mark it gluten-free." : ""}</div>`}`;
     }
 
     renderOnline() {
       const s = this.s;
-      const google = s.query.trim() ? `https://www.google.com/search?q=${encodeURIComponent(s.query.trim() + " recipe")}` : "";
+      const google = s.query.trim() ? `https://www.google.com/search?q=${encodeURIComponent((s.gf ? "gluten free " : "") + s.query.trim() + " recipe")}` : "";
       return `
         <div class="box">
           <h3><ha-icon icon="mdi:magnify"></ha-icon>Search recipes</h3>
           <div class="row"><input data-keep="query" data-input="query" placeholder="e.g. lasagne, chicken, beef curry" value="${esc(s.query)}">
           <button class="btn" data-search style="flex:0">${s.searching ? '<span class="spin"></span>' : "Search"}</button></div>
-          ${google ? `<div class="hint">Want more? <a href="${esc(google)}" target="_blank" rel="noreferrer">Search Google for "${esc(s.query.trim())} recipe"</a>, then paste the link below.</div>` : ""}
+          ${google ? `<div class="hint">Want more? <a href="${esc(google)}" target="_blank" rel="noreferrer">Search Google for "${s.gf ? "gluten free " : ""}${esc(s.query.trim())} recipe"</a>, then paste the link below.</div>` : ""}
         </div>
         <div class="box">
           <h3><ha-icon icon="mdi:link-variant"></ha-icon>Save a recipe from any website</h3>
@@ -987,6 +1039,7 @@
         ${r.description ? `<p>${esc(r.description)}</p>` : ""}
         <div class="facts">
           ${r.category ? `<span>${catIcon(r.category)} ${esc(r.category)}</span>` : ""}
+          ${r.gluten_free ? `<span>🌾 Gluten-free</span>` : ""}
           ${r.prep_minutes ? `<span><ha-icon icon="mdi:knife"></ha-icon>Prep ${mins(r.prep_minutes)}</span>` : ""}
           ${r.cook_minutes ? `<span><ha-icon icon="mdi:stove"></ha-icon>Cook ${mins(r.cook_minutes)}</span>` : ""}
           ${total && r.prep_minutes && r.cook_minutes ? `<span><ha-icon icon="mdi:clock-outline"></ha-icon>${mins(total)}</span>` : ""}
@@ -1007,6 +1060,7 @@
             <button class="btn ghost" data-delete><ha-icon icon="mdi:delete-outline"></ha-icon>Delete</button>`}
           ${s.online ? `<button class="btn ghost" data-cook><ha-icon icon="mdi:chef-hat"></ha-icon>Start cooking</button>` : ""}
         </div>
+        ${this.renderGluten(r)}
         ${s.cookedForm ? `<div class="box"><h3>👩‍🍳 How was it?</h3>
           <div class="stars big" data-cooked-rating data-value="${r.rating || 0}">${stars(r.rating, "data-cr")}</div>
           <input name="cooked-note" placeholder="Notes for next time (optional): kids loved it, less chilli…">
@@ -1076,13 +1130,13 @@
         const [date, meal] = s.picker.split("|");
         const f = s.pickFilter.toLowerCase();
         const want = meal === "Breakfast" ? ["Breakfast", "Baking"] : meal === "Lunch" ? ["Lunch", "Dinner", "Sides", "Snacks"] : ["Dinner", "Lunch", "Sides"];
-        const list = s.recipes.filter((r) => !f || r.name.toLowerCase().includes(f))
+        const list = s.recipes.filter((r) => (!f || r.name.toLowerCase().includes(f)) && (!s.gf || r.gluten_free))
           .sort((a, b) => (want.includes(b.category) - want.includes(a.category)) || a.name.localeCompare(b.name));
         return `<div class="box"><h3>${meal} on ${new Date(date + "T12:00").toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "short" })}</h3>
           ${this.renderTakeawayPicker(date, meal)}
           <div class="row"><input data-keep="pick" data-input="pickFilter" placeholder="Search my recipes" value="${esc(s.pickFilter)}">
           <button class="btn ghost" data-pick-surprise style="flex:0">🎲</button><button class="btn ghost" data-pick-cancel style="flex:0">Cancel</button></div>
-          <div class="pick-list">${list.map((r) => `<div class="pick" data-pick-recipe="${esc(r.id)}">${catIcon(r.category)} ${esc(r.name)}${r.rating ? ` <span class="sub">${"★".repeat(r.rating)}</span>` : ""}</div>`).join("") || '<div class="sub">No saved recipes yet.</div>'}</div>
+          <div class="pick-list">${list.map((r) => `<div class="pick" data-pick-recipe="${esc(r.id)}">${catIcon(r.category)} ${esc(r.name)}${r.gluten_free ? " 🌾" : ""}${r.rating ? ` <span class="sub">${"★".repeat(r.rating)}</span>` : ""}</div>`).join("") || `<div class="sub">${s.gf ? "No gluten-free recipes yet." : "No saved recipes yet."}</div>`}</div>
           <div class="row" style="margin-top:8px"><input name="pick-note" placeholder="Or just a note: Leftovers, Out, At Nan's…"><button class="btn ghost" data-pick-note style="flex:0">Add note</button></div></div>`;
       })() : "";
       const planned = s.plan.flatMap((d) => Object.values(d.meals)).filter((m) => m.recipe_id);
@@ -1104,6 +1158,7 @@
         <div class="actions"><button class="btn ghost" data-plan-fill ${s.planBusy ? "disabled" : ""}>🎲 Fill empty dinners</button>
           <button class="btn ghost" data-bud-open ${s.budgetBusy ? "disabled" : ""}>💰 Plan to a budget</button>
           <button class="btn" data-week-list><ha-icon icon="mdi:cart-plus"></ha-icon>Shopping for the week</button></div>
+        <div class="chips">${this.gfChip()}</div>
         ${weekCost}${this.renderBudget()}${picker}${s.orderFor && !s.picker ? this.renderOrder() : ""}${week}
         <div class="week">${s.plan.map((d) => `<div class="day ${d.date === today ? "today" : ""}">
           <div class="dname">${new Date(d.date + "T12:00").toLocaleDateString(undefined, { weekday: "short", day: "numeric" })}${d.date === today ? " · today" : ""}</div>
@@ -1177,6 +1232,7 @@
         <input name="image" value="${esc(d.image)}" placeholder="…or paste a photo link https://…">
         <label>Notes and tips</label><textarea name="notes" style="min-height:70px">${esc(d.notes)}</textarea>
         <label class="toggle"><input type="checkbox" name="family" ${d.family ? "checked" : ""}> Family recipe</label>
+        <label class="toggle"><input type="checkbox" name="gluten_free" ${d.gluten_free ? "checked" : ""}> 🌾 Gluten-free</label>
         ${s.error ? `<div class="err">${esc(s.error)}</div>` : ""}
         <div class="actions"><button class="btn" data-save-draft><ha-icon icon="mdi:content-save"></ha-icon>Save recipe</button></div>`;
     }
@@ -1207,6 +1263,8 @@
       on("[data-online]", (el) => this.openOnline(this.s.results.find((r) => r.online_id === el.dataset.online)));
       on("[data-cat]", (el) => this.set({ cat: this.s.cat === el.dataset.cat ? "" : el.dataset.cat }));
       on("[data-family]", () => this.set({ onlyFamily: !this.s.onlyFamily }));
+      on("[data-gf]", (el) => this.toggleGf(), "click");
+      on("[data-mark-gf]", () => this.markGlutenFree());
       on("[data-back]", () => this.set({ view: this.s.fromPlan ? "plan" : this.s.have ? "make" : this.s.online ? "online" : "list", recipe: null, fromPlan: false }));
       on("[data-cancel-edit]", () => this.openSaved(this.s.draft.id));
       on("[data-ing]", (el) => {
@@ -1274,7 +1332,7 @@
       on("[data-pick-surprise]", async () => {
         const [d, m] = this.s.picker.split("|");
         try {
-          const r = await this.ws("surprise", { category: m === "Breakfast" ? "Breakfast" : "meal" });
+          const r = await this.ws("surprise", { category: m === "Breakfast" ? "Breakfast" : "meal", gluten_free: this.s.gf });
           this.planSet(d, m, r.id);
         } catch (e) { this.toast(e.message || String(e)); }
       });

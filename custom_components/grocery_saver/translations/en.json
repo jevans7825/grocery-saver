@@ -334,6 +334,10 @@
         "online": {
           "name": "Search online",
           "description": "Also search TheMealDB."
+        },
+        "gluten_free": {
+          "name": "Gluten-free only",
+          "description": "Only show gluten-free recipes."
         }
       }
     },
@@ -364,6 +368,10 @@
         "keep": {
           "name": "Keep planned meals",
           "description": "Leave meals already planned in place (their cost counts)."
+        },
+        "gluten_free": {
+          "name": "Gluten-free only",
+          "description": "Only pick recipes marked gluten-free."
         }
       }
     },
