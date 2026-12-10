@@ -337,6 +337,32 @@
         }
       }
     },
+    "meal_plan_budget": {
+      "name": "Plan meals to a budget",
+      "description": "Fill the week's meals from saved recipes for a number of people, keeping the groceries for them under a weekly budget. Takeaway nights and notes are left alone.",
+      "fields": {
+        "budget": {
+          "name": "Weekly budget",
+          "description": "Dollars to spend on the planned meals' groceries."
+        },
+        "people": {
+          "name": "People",
+          "description": "How many people each meal feeds."
+        },
+        "start": {
+          "name": "Week starting",
+          "description": "First day (default this Monday)."
+        },
+        "meals": {
+          "name": "Meals",
+          "description": "dinner, lunch_dinner or all."
+        },
+        "keep": {
+          "name": "Keep planned meals",
+          "description": "Leave meals already planned in place (their cost counts)."
+        }
+      }
+    },
     "meal_plan_to_shopping_list": {
       "name": "Meal plan to shopping list",
       "description": "Add every planned meal's ingredients (salt, water etc. skipped) to the shopping list, merged.",

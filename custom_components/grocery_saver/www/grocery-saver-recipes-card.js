@@ -120,6 +120,18 @@
   .cost-row { display:flex; gap:8px; padding:4px 0; font-size:14px; border-bottom:1px solid var(--divider-color); }
   .cost-row span:first-child { flex:1; }
   .plan-nav { margin-bottom:6px; }
+  .slot .sc { font-size:11px; color: var(--secondary-text-color); margin-top:2px; }
+  .week-cost { margin-top:10px; font-size:14px; padding:8px 12px; border-radius:10px; background: var(--secondary-background-color); }
+  .week-cost.over { background: rgba(219,68,55,.15); }
+  .bud-row { align-items:flex-end; flex-wrap:wrap; justify-content:flex-start; gap:28px; }
+  .bud-row > label { flex:0 0 auto; }
+  .bud-row .serv b { min-width:22px; text-align:center; font-size:18px; color: var(--primary-text-color); }
+  .bud-row label { display:flex; flex-direction:column; gap:4px; font-size:13px; color: var(--secondary-text-color); }
+  .money-in { display:flex; align-items:center; gap:4px; font-size:18px; color: var(--primary-text-color); }
+  .money-in input { width:110px; font-size:18px; }
+  .bud-bar { height:10px; border-radius:999px; background: var(--divider-color); overflow:hidden; }
+  .bud-bar span { display:block; height:100%; background:#43a047; border-radius:999px; }
+  .bud-bar.over span { background:#db4437; }
   .week { display:grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap:10px; margin-top:12px; }
   .day { background: var(--secondary-background-color); border-radius:12px; padding:8px; display:flex; flex-direction:column; gap:6px; }
   .day.today { outline:2px solid var(--gs-accent); }
@@ -170,6 +182,7 @@
         making: false, made: null, have: null,
         weekStart: iso(monday(new Date())), plan: null, planBusy: false, picker: null, pickFilter: "",
         takeaway: null, takeawayEdit: false, taEditId: null, orderFor: null,
+        budgetForm: false, budgetBusy: false, budgetResult: null, budgetSaved: null, budgetDraft: null, groceryBudget: 0, budgetPeople: null,
         weekList: null, cost: null, costing: false, cookedForm: false, planForm: false, scanning: false,
         cook: null, timers: [],
       };
@@ -485,7 +498,7 @@
       this._planLoading = true;
       try {
         const r = await this.ws("plan", { start: this.s.weekStart, days: 7 });
-        this.set({ plan: r.days });
+        this.set({ plan: r.days, budgetSaved: r.budget || null, groceryBudget: r.grocery_budget || 0 });
       } catch (e) { this.set({ plan: [], error: e.message || String(e) }); }
       this._planLoading = false;
     }
@@ -556,6 +569,67 @@
       this.toast(r.filled ? `🎲 Picked ${r.filled} dinner${r.filled > 1 ? "s" : ""}` : "No empty dinners to fill (or no dinner recipes saved yet)");
       this.s.planBusy = false;
       await this.loadPlan();
+    }
+
+    budgetDefaults() {
+      const b = { ...(this.s.budgetSaved || {}), ...(this.s.budgetDraft || {}) };
+      return {
+        budget: b.budget || this.s.groceryBudget || "",
+        people: this.s.budgetPeople || b.people || 4,
+        meals: b.meals || "dinner",
+        keep: b.keep !== undefined ? b.keep : true,
+      };
+    }
+
+    async planBudget() {
+      const root = this.shadowRoot;
+      const budget = Number(root.querySelector('[name="bud-amount"]').value);
+      const people = Number(this.s.budgetPeople || this.budgetDefaults().people);
+      const meals = root.querySelector('[name="bud-meals"]').value;
+      const keep = root.querySelector('[name="bud-keep"]').checked;
+      if (!(budget > 0)) return this.toast("Type a budget first, like 150");
+      this.set({ budgetBusy: true, budgetResult: null, picker: null, orderFor: null });
+      try {
+        const r = await this.ws("plan_budget", { start: this.s.weekStart, budget, people, meals, keep });
+        this.s.budgetForm = false;
+        this.s.budgetDraft = null;
+        this.s.budgetResult = r;
+        this.s.budgetBusy = false;
+        await this.loadPlan();
+      } catch (e) { this.set({ budgetBusy: false }); this.toast(e.message || String(e)); }
+    }
+
+    renderBudget() {
+      const s = this.s;
+      if (s.budgetForm) {
+        const d = this.budgetDefaults();
+        const people = s.budgetPeople || d.people;
+        return `<div class="box"><h3>💰 Plan the week to a budget</h3>
+          <div class="row bud-row"><label>Budget for the week<div class="money-in"><span>$</span><input name="bud-amount" type="number" inputmode="decimal" min="1" step="1" value="${esc(d.budget)}" placeholder="150"></div></label>
+          <label>People<div class="serv"><button data-bud-people="-1">−</button><b>${people}</b><button data-bud-people="1">+</button></div></label></div>
+          <div class="row" style="margin-top:10px"><select name="bud-meals">${[["dinner", "Dinners"], ["lunch_dinner", "Lunches and dinners"], ["all", "Breakfast, lunch and dinner"]].map(([v, l]) => `<option value="${v}" ${v === d.meals ? "selected" : ""}>${l}</option>`).join("")}</select></div>
+          <label class="toggle"><input type="checkbox" name="bud-keep" ${d.keep ? "checked" : ""}> Keep meals already planned (their cost counts)</label>
+          <div class="hint">Picks from your saved recipes, sized for ${people} ${people === 1 ? "person" : "people"}, priced at the cheapest store. Takeaway nights and notes stay as they are.${s.groceryBudget && !s.budgetSaved ? ` Started from your weekly grocery budget.` : ""}</div>
+          <div class="actions"><button class="btn" data-bud-go ${s.budgetBusy ? "disabled" : ""}>${s.budgetBusy ? '<span class="spin"></span> Pricing recipes…' : "Plan my week"}</button>
+          <button class="btn ghost" data-bud-cancel ${s.budgetBusy ? "disabled" : ""}>Cancel</button></div>
+          ${s.budgetBusy ? '<div class="hint">Checking prices can take a minute the first time. After that it\'s quick.</div>' : ""}</div>`;
+      }
+      const r = s.budgetResult;
+      if (!r || r.start !== s.weekStart) return "";
+      const day = (x) => new Date(x.date + "T12:00").toLocaleDateString(undefined, { weekday: "short" });
+      const rows = [...(r.kept || []), ...(r.picked || [])].sort((a, b) => (a.date + a.meal).localeCompare(b.date + b.meal));
+      const pct = Math.min(100, Math.round((r.total / r.budget) * 100));
+      const notes = [];
+      if (r.skipped) notes.push(`${r.skipped} takeaway or note ${r.skipped === 1 ? "night" : "nights"} left out`);
+      if (r.unpriced) notes.push(`${r.unpriced} ingredient${r.unpriced === 1 ? "" : "s"} couldn't be priced`);
+      if (r.open > r.picked.length) notes.push(`${r.open - r.picked.length} meal${r.open - r.picked.length === 1 ? "" : "s"} left empty (not enough recipes for that meal)`);
+      return `<div class="box"><h3>${r.over ? "⚠️" : "✅"} ${rows.length} meal${rows.length === 1 ? "" : "s"} for ${r.people}: ${money(r.total)} of ${money(r.budget)}</h3>
+        <div class="bud-bar ${r.over ? "over" : ""}"><span style="width:${pct}%"></span></div>
+        <div class="sub" style="margin:6px 0 8px">${r.over ? `${money(-r.left)} over. Your cheapest recipes still add up to more than the budget. Try fewer meals, or add some cheaper recipes.` : `${money(r.left)} to spare`}</div>
+        ${rows.map((x) => `<div class="cost-row"><span>${day(x)} ${x.meal === "Dinner" ? "" : `${x.meal.toLowerCase()} `}· ${esc(x.name)}${x.kept ? ' <span class="sub">(kept)</span>' : ""}</span><span>${x.cost == null ? "?" : money(x.cost)}</span></div>`).join("")}
+        <div class="hint">${notes.length ? notes.join(" · ") + ". " : ""}Costs are whole packs at the cheapest store, so things shared between recipes (oil, garlic…) are counted twice and the real shop usually comes in a bit under.</div>
+        <div class="actions"><button class="btn" data-week-list><ha-icon icon="mdi:cart-plus"></ha-icon>Shopping for the week</button>
+          <button class="btn ghost" data-bud-again>🎲 Try different meals</button><button class="btn ghost" data-bud-close>Close</button></div></div>`;
     }
 
     async weekToList() {
@@ -909,7 +983,7 @@
         const m = d.meals[meal];
         if (m && m.recipe_id) return `<div class="slot filled" data-plan-open-recipe="${esc(m.recipe_id)}" data-plan-servings="${m.servings || ""}">
           <div class="thumb" style="${safeUrl(m.image) ? `background-image:url('${esc(safeUrl(m.image))}')` : ""}">${safeUrl(m.image) ? "" : icon}</div>
-          <div class="sname">${esc(m.name)}</div><button class="x" data-plan-clear="${d.date}|${meal}">✕</button></div>`;
+          <div class="sname">${esc(m.name)}${m.cost != null ? `<div class="sc">${money(m.cost)}</div>` : ""}</div><button class="x" data-plan-clear="${d.date}|${meal}">✕</button></div>`;
         if (m && m.takeaway) return `<div class="slot filled takeaway" data-plan-order="${d.date}|${meal}">
           <div class="thumb">${esc(m.icon || "🥡")}</div><div class="sname"><div class="tag">Takeaway</div>${esc(m.name)}</div><button class="x" data-plan-clear="${d.date}|${meal}">✕</button></div>`;
         if (m && m.note) return `<div class="slot filled"><div class="thumb">${icon}</div><div class="sname">${esc(m.note)}</div><button class="x" data-plan-clear="${d.date}|${meal}">✕</button></div>`;
@@ -928,6 +1002,12 @@
           <div class="pick-list">${list.map((r) => `<div class="pick" data-pick-recipe="${esc(r.id)}">${catIcon(r.category)} ${esc(r.name)}${r.rating ? ` <span class="sub">${"★".repeat(r.rating)}</span>` : ""}</div>`).join("") || '<div class="sub">No saved recipes yet.</div>'}</div>
           <div class="row" style="margin-top:8px"><input name="pick-note" placeholder="Or just a note: Leftovers, Out, At Nan's…"><button class="btn ghost" data-pick-note style="flex:0">Add note</button></div></div>`;
       })() : "";
+      const planned = s.plan.flatMap((d) => Object.values(d.meals)).filter((m) => m.recipe_id);
+      const costed = planned.filter((m) => m.cost != null);
+      const weekTotal = costed.reduce((a, m) => a + m.cost, 0);
+      const target = s.budgetSaved && s.budgetSaved.start === s.weekStart ? s.budgetSaved.budget : 0;
+      const weekCost = costed.length && !s.budgetForm && !(s.budgetResult && s.budgetResult.start === s.weekStart)
+        ? `<div class="week-cost ${target && weekTotal > target ? "over" : ""}">💰 Planned meals ≈ <b>${money(weekTotal)}</b>${target ? ` of ${money(target)} budget` : ""}${costed.length < planned.length ? ` <span class="sub">(${planned.length - costed.length} not priced yet)</span>` : ""}</div>` : "";
       const week = s.weekList ? `<div class="box"><h3>🛒 This week's shopping</h3>
           ${s.weekList.map((x, i) => `<div class="ing ${x.include ? "" : "off"}" data-week-ing="${i}"><input type="checkbox" ${x.include ? "checked" : ""} tabindex="-1">
             <div><div class="line">${esc(x.item)}</div><div class="item">${esc(x.recipe)} · ${esc(new Date(x.date + "T12:00").toLocaleDateString(undefined, { weekday: "short" }))}</div></div></div>`).join("") || '<div class="sub">Nothing planned this week.</div>'}
@@ -939,8 +1019,9 @@
           <div style="text-align:center"><b>${label}</b>${s.weekStart !== iso(monday(new Date())) ? ` · <a href="#" data-week="0">This week</a>` : ""}</div>
           <button class="btn ghost" data-week="7" style="flex:0">›</button></div>
         <div class="actions"><button class="btn ghost" data-plan-fill ${s.planBusy ? "disabled" : ""}>🎲 Fill empty dinners</button>
+          <button class="btn ghost" data-bud-open ${s.budgetBusy ? "disabled" : ""}>💰 Plan to a budget</button>
           <button class="btn" data-week-list><ha-icon icon="mdi:cart-plus"></ha-icon>Shopping for the week</button></div>
-        ${picker}${s.orderFor && !s.picker ? this.renderOrder() : ""}${week}
+        ${weekCost}${this.renderBudget()}${picker}${s.orderFor && !s.picker ? this.renderOrder() : ""}${week}
         <div class="week">${s.plan.map((d) => `<div class="day ${d.date === today ? "today" : ""}">
           <div class="dname">${new Date(d.date + "T12:00").toLocaleDateString(undefined, { weekday: "short", day: "numeric" })}${d.date === today ? " · today" : ""}</div>
           ${MEALS.map(([m, i]) => slot(d, m, i)).join("")}</div>`).join("")}</div>`;
@@ -1122,6 +1203,19 @@
         if (sv && this.s.recipe && sv !== this.s.servings) { this.s.servings = sv; await this.loadRows(); }
       });
       on("[data-plan-fill]", () => this.planFill());
+      on("[data-bud-open]", () => this.set({ budgetForm: true, budgetResult: null, picker: null, orderFor: null, weekList: null }));
+      on("[data-bud-cancel]", () => this.set({ budgetForm: false }));
+      on("[data-bud-close]", () => this.set({ budgetResult: null }));
+      on("[data-bud-again]", () => this.set({ budgetForm: true, budgetResult: null }));
+      on("[data-bud-go]", () => this.planBudget());
+      on("[data-bud-people]", (el) => {
+        const amount = this.shadowRoot.querySelector('[name="bud-amount"]');
+        const keep = this.shadowRoot.querySelector('[name="bud-keep"]');
+        const meals = this.shadowRoot.querySelector('[name="bud-meals"]');
+        // keep what's typed while the people count re-renders the form
+        this.s.budgetDraft = { budget: Number(amount.value) || "", keep: keep.checked, meals: meals.value };
+        this.set({ budgetPeople: Math.max(1, Math.min(20, this.budgetDefaults().people + Number(el.dataset.budPeople))) });
+      });
       on("[data-week-list]", () => this.weekToList());
       on("[data-week-cancel]", () => this.set({ weekList: null }));
       on("[data-week-add]", () => this.addWeek());
