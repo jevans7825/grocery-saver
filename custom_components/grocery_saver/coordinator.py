@@ -508,7 +508,7 @@ class GrocerySaverCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         except StoreError as err:
             fails[store] += 1
             status.update(ok=False, error=str(err))
-            if "bot check" in str(err) or "HTTP 403" in str(err) or "HTTP 429" in str(err):
+            if "bot check" in str(err) or "HTTP 403" in str(err) or "HTTP 429" in str(err) or "HTTP 503" in str(err):
                 status["paused_until"] = now + BLOCKED_PAUSE_SECONDS
             _LOGGER.debug("Search failed: %s", err)
             # Fall back to stale prices rather than nothing.
