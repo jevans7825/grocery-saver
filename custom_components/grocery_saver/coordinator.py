@@ -8,6 +8,7 @@ from datetime import timedelta
 import logging
 import time
 from typing import Any
+from urllib.parse import quote
 
 import aiohttp
 
@@ -47,6 +48,7 @@ from .const import (
     DEFAULT_UPDATE_MINUTES,
     DOMAIN,
     STORAGE_VERSION,
+    WOOLWORTHS_BROWSE_SEARCH,
 )
 from .lists import MAIN, MAIN_NAME, ListBook, personal_name
 from .stores import CLIENTS, StoreClient, StoreError
@@ -57,6 +59,7 @@ _LOGGER = logging.getLogger(__name__)
 MAX_FAILS_PER_RUN = 3
 # When a store refuses us (bot check), leave it alone for this long.
 BLOCKED_PAUSE_SECONDS = 6 * 3600
+RETRY_MISSING_SECONDS = 15 * 60
 
 
 class GrocerySaverCoordinator(DataUpdateCoordinator[dict[str, Any]]):
@@ -100,6 +103,10 @@ class GrocerySaverCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self.watch_result: dict[str, Any] = {}
         self.watch_running = False
         self._watch_listeners: list[Any] = []
+        # Woolworths prices typed in by hand: query lower -> {"price", "t"}
+        self.manual_prices: dict[str, dict[str, float]] = {}
+        # (store, query lower) -> when the shop card last tried to price it
+        self.price_tried: dict[tuple[str, str], float] = {}
         # "Fix a match"
         self.list_items: list[ListItem] = []
         self.fix_item: str | None = None  # raw summary being fixed
@@ -312,6 +319,7 @@ class GrocerySaverCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 "reason": (deal or {}).get("reason"),
                 "prices": {s: round(e["price"], 2) for s, e in ((r or {}).get("prices") or {}).items()},
                 "paid": paid.get(parse_item(w["summary"]).query.lower()),
+                "saved": self.saved_price(parse_item(w["summary"]).query),
             })
         rank = {"great": 0, "good": 1}
         order = getattr(self, "watch_sort", "deals")
@@ -393,7 +401,7 @@ class GrocerySaverCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 row: dict[str, Any] = {"item": item.query, "prices": {}, "fake": []}
                 best = None
                 for store, products in zip(self.stores, found):
-                    p = pick_product(item, products or [], store)
+                    p = self.match(item, products, store)
                     if p is None:
                         continue
                     record_price(self._history, p, today)
@@ -435,7 +443,7 @@ class GrocerySaverCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
     def _save(self) -> None:
         self._store.async_delay_save(lambda: {**self._cache, "_pins": self._pins, "_history": self._history,
-                     "_watch": self.watch, "_watch_result": self.watch_result,
+                     "_manual_prices": self.manual_prices, "_watch": self.watch, "_watch_result": self.watch_result,
                      "_notified": self._notified,
                      "_meta": self.meta, "_bought": self.bought, "_done_seen": sorted(self._done_seen),
                      "_done_seeded": self._done_seeded, "_list_order": self.list_order,
@@ -447,6 +455,7 @@ class GrocerySaverCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             self._cache[s] = saved.get(s, {})
         self._pins = saved.get("_pins", {})
         self._history = saved.get("_history", {})
+        self.manual_prices = saved.get("_manual_prices", {})
         self.watch = saved.get("_watch", [])
         self.watch_result = saved.get("_watch_result", {})
         self._notified = saved.get("_notified", [])
@@ -555,6 +564,52 @@ class GrocerySaverCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._cache[store][key] = {"t": now, "products": [p.as_dict() for p in products]}
         return products
 
+    # ---------------- prices typed in by hand ----------------
+
+    def saved_price(self, query: str) -> dict[str, float] | None:
+        """The Woolworths price typed in for an item, unless a store lookup since then found it."""
+        key = query.lower()
+        saved = self.manual_prices.get(key)
+        if not saved:
+            return None
+        hit = self._cache.get("woolworths", {}).get(key)
+        if hit and hit["products"] and hit["t"] > saved["t"]:
+            return None
+        return saved
+
+    def match(self, item: ListItem, products: list[Product] | None, store: str) -> Product | None:
+        """pick_product, but a newer price typed in by hand wins."""
+        found = pick_product(item, products or [], store)
+        saved = self.saved_price(item.query) if store == "woolworths" else None
+        if saved is None:
+            return found
+        day = dt_util.as_local(dt_util.utc_from_timestamp(saved["t"]))
+        return Product(
+            store=store, product_id=f"saved-{item.query.lower()}",
+            name=f"{item.query} (price you saved {day.day} {day:%b})", price=saved["price"],
+            url=WOOLWORTHS_BROWSE_SEARCH + quote(item.query), image=found.image if found else None,
+        )
+
+    async def async_save_price(self, item: str, price: float | None) -> None:
+        """Save the Woolworths price someone typed in for one of an item, or forget it (None)."""
+        query = parse_item(item).query
+        if "woolworths" not in self.stores:
+            raise ValueError("Woolworths is turned off in Grocery Saver")
+        if not query:
+            raise ValueError("Which item is that price for?")
+        if price is None:
+            self.manual_prices.pop(query.lower(), None)
+        elif not 0 < price < 1000:
+            raise ValueError("That price doesn't look right")
+        else:
+            self.manual_prices[query.lower()] = {"price": round(price, 2), "t": time.time()}
+        self._save()
+        self._list_changed_cb()
+        self.hass.async_create_task(self.async_request_refresh())
+        watched = [w["summary"].lower() for w in self.watch if parse_item(w["summary"]).query.lower() == query.lower()]
+        if watched:
+            self.hass.async_create_task(self.async_price_watch(only=watched))
+
     def fix_options(self) -> list[str]:
         names = [i.raw for i in self.list_items]
         names += [w["summary"] for w in self.watch if w["summary"].lower() not in {n.lower() for n in names}]
@@ -625,7 +680,7 @@ class GrocerySaverCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             # Stores are searched in parallel; each store paces its own requests.
             found = await asyncio.gather(*(self._products(s, item.query, fails) for s in self.stores))
             matches[item.raw] = {
-                s: pick_product(item, products or [], s) for s, products in zip(self.stores, found)
+                s: self.match(item, products, s) for s, products in zip(self.stores, found)
             }
 
         today = dt_util.now().date().isoformat()
@@ -1045,12 +1100,16 @@ async def async_shop_view(coord: GrocerySaverCoordinator, list_key: str, user_id
         per: dict[str, Product | None] = {}
         for s in coord.stores:
             hit = coord._cache[s].get(item.query.lower())
-            if hit is None:
+            if hit is None and time.time() - coord.price_tried.get((s, item.query.lower()), 0) > RETRY_MISSING_SECONDS:
                 missing.append(item.query)
-            per[s] = pick_product(item, [Product(**p) for p in hit["products"]], s) if hit else None
+            per[s] = coord.match(item, [Product(**p) for p in hit["products"]] if hit else None, s)
         matches[item.raw] = per
     basket = build_basket(items, matches, coord.stores)
     rows = shopping.build_view(open_items, coord.meta, basket.get("rows"), "aisle", STORE_NAMES)
+    if "woolworths" in coord.stores:
+        queries = {i.uid: i.query for i in items}
+        rows = [{**r, "query": queries.get(r["uid"]), "saved": coord.saved_price(queries.get(r["uid"]) or "")}
+                for r in rows]
     here = [r for r in rows if not shop_at or r["store"] in (shop_at, None)]
     out_rows, last = [], None
     for r in here:
@@ -1087,6 +1146,8 @@ async def _price_missing(coord: GrocerySaverCoordinator, queries: list[str]) -> 
         fails = {s: 0 for s in coord.stores}
         for q in todo[:25]:
             await asyncio.gather(*(coord._products(s, q, fails) for s in coord.stores))
+            # A store that's down leaves nothing cached. Don't ask again every time the card reloads.
+            coord.price_tried.update({(s, q.lower()): time.time() for s in coord.stores})
         coord._save()
     finally:
         _PRICING.difference_update(q.lower() for q in todo)

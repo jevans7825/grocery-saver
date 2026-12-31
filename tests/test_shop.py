@@ -2,6 +2,8 @@
 
 from unittest.mock import patch
 
+from custom_components.grocery_saver.stores import StoreError
+
 from .test_integration import fake_search
 from .test_shopping import _items, _setup
 
@@ -83,3 +85,64 @@ async def test_price_history_and_one_store(hass, hass_ws_client):
         a = hass.states.get("sensor.grocery_saver_shopping_list").attributes
         assert a["at_store"] == "Aldi"
         assert all(r["store"] in ("Aldi", None) for r in a["rows"])
+
+
+async def test_typed_woolworths_price(hass, hass_ws_client):
+    """A price typed in by hand is used until a newer lookup finds the item."""
+    calls = []
+
+    async def woolworths_down(self, query):
+        calls.append((self.store, query))
+        if self.store == "woolworths":
+            raise StoreError("woolworths: HTTP 404")
+        return await fake_search(self, query)
+
+    with patch("custom_components.grocery_saver.stores.StoreClient.search", woolworths_down):
+        await _setup(hass)
+        gs = "grocery_saver"
+        await hass.services.async_call(gs, "add_items", {"items": "2 x Milk 2L"}, blocking=True, return_response=True)
+        await hass.async_block_till_done(wait_background_tasks=True)
+        coord = hass.config_entries.async_entries(gs)[0].runtime_data
+        ws = await hass_ws_client(hass)
+        n = 0
+
+        async def call(**kw):
+            nonlocal n
+            n += 1
+            await ws.send_json({"id": n, **kw})
+            return await ws.receive_json()
+
+        async def row():
+            v = (await call(type="grocery_saver/shop/view", list="main"))["result"]
+            await hass.async_block_till_done(wait_background_tasks=True)
+            return v["rows"][0]
+
+        r = await row()
+        assert r["query"] == "Milk 2L" and r["saved"] is None and r["store"] == "Aldi"
+        # Reloading the card doesn't keep asking a store that's down
+        before = len(calls)
+        await row()
+        await row()
+        assert len(calls) == before
+
+        for bad in (0, -1, 5000):
+            assert not (await call(type="grocery_saver/price/save", item="Milk 2L", price=bad))["success"]
+        assert (await call(type="grocery_saver/price/save", item="2 x milk 2l", price=2.5))["success"]
+        r = await row()
+        assert r["store"] == "Woolworths" and r["price"] == 5.0 and r["saved"]["price"] == 2.5
+        await coord.async_refresh()
+        p = coord.data["rows"][0]["prices"]["woolworths"]
+        assert p["price"] == 2.5 and "price you saved" in p["name"] and "browse.woolworths.com.au" in p["url"]
+
+        # An older lookup doesn't replace it, a newer one does
+        prod = {"store": "woolworths", "product_id": "1", "name": "Woolworths Full Cream Milk 2L", "price": 3.4}
+        saved_at = coord.manual_prices["milk 2l"]["t"]
+        coord._cache["woolworths"]["milk 2l"] = {"t": saved_at - 60, "products": [prod]}
+        assert (await row())["price"] == 5.0
+        coord._cache["woolworths"]["milk 2l"] = {"t": saved_at + 60, "products": [prod]}
+        r = await row()
+        assert r["saved"] is None and r["store"] == "Aldi"
+
+        coord._cache["woolworths"].clear()
+        assert (await call(type="grocery_saver/price/save", item="Milk 2L", price=None))["success"]
+        assert coord.manual_prices == {}

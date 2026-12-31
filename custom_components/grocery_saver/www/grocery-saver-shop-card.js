@@ -9,8 +9,16 @@
   const money = (n) => (n == null || isNaN(n) ? "" : "$" + Number(n).toFixed(2));
   const STORE_COLOURS = { Aldi: "#1d4fa3", Woolworths: "#178841", Coles: "#e01a22", IGA: "#e8590c" };
   const STORES = [["", "Any"], ["aldi", "Aldi"], ["woolworths", "Woolies"], ["coles", "Coles"], ["iga", "IGA"]];
+  const BROWSE = "https://browse.woolworths.com.au/search?q=";
   const KEY_LIST = "grocery_saver_shop_list";
   const KEY_STORE = "grocery_saver_shop_at";
+
+  // The page opens in its own tab, which we can't read, so the price is typed in here.
+  const priceForm = (item, saved) => `<form class="wp" data-item="${esc(item)}">
+    <div>Woolworths price for one ${esc(item)}${saved ? " · saved " + money(saved.price) : ""}</div>
+    <input name="price" inputmode="decimal" autocomplete="off" enterkeyhint="done" placeholder="$ price you see">
+    <button type="submit">Save</button>${saved ? '<button type="button" class="x" data-forget>Forget</button>' : ""}</form>`;
+  const readPrice = (text) => { const n = Number(text.replace(/[$\s]/g, "")); return n > 0 ? n : null; };
 
   const CSS = `
   :host { display:block; max-width: 640px; margin: 0 auto; }
@@ -67,6 +75,13 @@
   .h ha-icon { --mdc-icon-size:18px; }
   .done { text-align:center; padding:26px 10px; font-size:18px; border:1px dashed var(--divider-color); border-radius:16px; }
   .err { color: var(--error-color, #db4437); font-size:14px; }
+  .wp { display:flex; flex-wrap:wrap; gap:8px; align-items:center; padding:4px 14px 14px; font-size:14px; }
+  .wp input { flex:1; min-width:90px; font: inherit; font-size:16px; padding:10px 12px; border-radius:12px; border:1px solid var(--divider-color);
+    background: var(--secondary-background-color); color: var(--primary-text-color); }
+  .wp button { border:0; border-radius:12px; padding:11px 16px; font: inherit; font-weight:600; background:#178841; color:#fff; cursor:pointer; }
+  .wp .x { background:none; color: var(--secondary-text-color); padding:11px 6px; }
+  .wp div { flex:1 0 100%; color: var(--secondary-text-color); }
+  .wl { flex:0 0 auto; color:#178841; border:1px solid #178841; border-radius:10px; padding:8px 10px; font-size:13px; font-weight:700; text-decoration:none; }
   .toast { position:fixed; left:50%; bottom:24px; transform:translateX(-50%); background:#323232; color:#fff; padding:10px 16px;
     border-radius:10px; font-size:14px; z-index:10; }
   `;
@@ -80,6 +95,7 @@
       this._undo = [];
       this._busyUntil = 0;
       this._err = "";
+      this._priceFor = null;
     }
 
     setConfig(config) { this._config = config || {}; }
@@ -185,6 +201,17 @@
       this._load();
     }
 
+    async _savePrice(item, price) {
+      try {
+        await this._ws({ type: "grocery_saver/price/save", item, price });
+        this._toast(price == null ? "Forgot that price" : "Saved " + money(price) + " for " + item);
+        const box = this.shadowRoot.querySelector(".wp input");
+        if (box) box.value = "";
+        this._priceFor = null;
+      } catch (e) { this._toast(e.message || "Couldn't save that price"); return; }
+      this._load();
+    }
+
     _pickList(key) { this._list = key; this._undo = []; this._ticking.clear(); this._load(); }
     _pickStore(key) { this._store = key; this._load(); }
 
@@ -221,7 +248,9 @@
         groups += `<div class="item ${t ? "ticking" : ""}" data-uid="${esc(r.uid)}" data-name="${esc(r.name)}">
           <div class="circle">${t ? '<ha-icon icon="mdi:check" style="--mdc-icon-size:22px"></ha-icon>' : ""}</div>
           <div class="body"><div class="name">${esc(r.name)}</div>${sub ? `<div class="sub">${sub}</div>` : ""}</div>
-          ${r.qty > 1 ? `<div class="qty">×${r.qty}</div>` : ""}</div>`;
+          ${r.qty > 1 ? `<div class="qty">×${r.qty}</div>` : ""}
+          ${r.query ? `<a class="wl" href="${BROWSE}${encodeURIComponent(r.query)}" target="_blank" rel="noopener noreferrer" data-price="${esc(r.uid)}">Woolies</a>` : ""}</div>`;
+        if (r.query && this._priceFor === r.uid) groups += priceForm(r.query, r.saved);
       }
       if (open) groups += "</div>";
       if (!v.rows.length) {
@@ -244,6 +273,10 @@
       const oldInput = this.shadowRoot.querySelector("form.add input");
       const typed = oldInput ? oldInput.value : "";
       const focused = oldInput && this.shadowRoot.activeElement === oldInput;
+
+      const oldPrice = this.shadowRoot.querySelector(".wp input");
+      const typedPrice = oldPrice ? oldPrice.value : "";
+      const priceFocused = oldPrice && this.shadowRoot.activeElement === oldPrice;
 
       this.shadowRoot.innerHTML = `<style>${CSS}</style><div class="wrap">
         <div class="chips">${chips
@@ -272,6 +305,30 @@
       root.querySelectorAll("[data-list]").forEach((b) => b.addEventListener("click", () => this._pickList(b.dataset.list)));
       root.querySelectorAll("[data-store]").forEach((b) => b.addEventListener("click", () => this._pickStore(b.dataset.store)));
       root.querySelectorAll(".item").forEach((el) => el.addEventListener("click", () => this._tick(el.dataset.uid, el.dataset.name)));
+      root.querySelectorAll("[data-price]").forEach((a) => a.addEventListener("click", (e) => {
+        e.stopPropagation(); // opening the page isn't ticking the item
+        const uid = a.dataset.price;
+        // Let the link open first, then show the price box ready for when they come back.
+        setTimeout(() => {
+          const box = this.shadowRoot.querySelector(".wp input");
+          if (box && this._priceFor !== uid) box.value = "";
+          this._priceFor = uid; this._render();
+        }, 0);
+      }));
+      const wp = root.querySelector(".wp");
+      if (wp) {
+        const box = wp.querySelector("input");
+        box.value = typedPrice;
+        if (priceFocused) box.focus();
+        wp.addEventListener("submit", (e) => {
+          e.preventDefault();
+          const price = readPrice(box.value);
+          if (price == null) { this._toast("Type a price, like 3.40"); return; }
+          this._savePrice(wp.dataset.item, price);
+        });
+        const forget = wp.querySelector("[data-forget]");
+        if (forget) forget.addEventListener("click", () => this._savePrice(wp.dataset.item, null));
+      }
       root.querySelectorAll("[data-again]").forEach((b) => b.addEventListener("click", () => this._add(b.dataset.again)));
       const u = root.querySelector('[data-act="undo"]');
       if (u) u.addEventListener("click", () => this._undoTick());

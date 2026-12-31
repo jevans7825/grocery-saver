@@ -11,7 +11,15 @@
   const SORT = "select.grocery_saver_watch_list_sort";
   const COL = { Woolworths: "#178841", Coles: "#e01a22", Aldi: "#1d4fa3", IGA: "#e8590c" };
   const LETTER = { woolworths: ["W", "#178841"], coles: ["C", "#e01a22"], aldi: ["A", "#1d4fa3"], iga: ["I", "#e8590c"] };
+  const BROWSE = "https://browse.woolworths.com.au/search?q=";
   const SORTS = [["Deals first", "Deals"], ["A to Z", "A–Z"], ["Cheapest first", "Price"], ["By store", "Store"]];
+
+  // The page opens in its own tab, which we can't read, so the price is typed in here.
+  const priceForm = (item, saved) => `<form class="wp" data-item="${esc(item)}">
+    <div>Woolworths price for one ${esc(item)}${saved ? " · saved " + money(saved.price) : ""}</div>
+    <input name="price" inputmode="decimal" autocomplete="off" enterkeyhint="done" placeholder="$ price you see">
+    <button type="submit">Save</button>${saved ? '<button type="button" class="x" data-forget>Forget</button>' : ""}</form>`;
+  const readPrice = (text) => { const n = Number(text.replace(/[$\s]/g, "")); return n > 0 ? n : null; };
 
   const CSS = `
   :host { display:block; }
@@ -47,6 +55,14 @@
   .acts .btn { min-height:36px; font-size:13px; }
   .warn { color:#e67700; }
   .muted { color: var(--secondary-text-color); font-size:12.5px; }
+  .wp { display:flex; flex-wrap:wrap; gap:8px; align-items:center; padding:4px 14px 14px; font-size:14px; }
+  .wp input { flex:1; min-width:90px; font: inherit; font-size:16px; padding:10px 12px; border-radius:12px; border:1px solid var(--divider-color);
+    background: var(--secondary-background-color); color: var(--primary-text-color); }
+  .wp button { border:0; border-radius:12px; padding:11px 16px; font: inherit; font-weight:600; background:#178841; color:#fff; cursor:pointer; }
+  .wp .x { background:none; color: var(--secondary-text-color); padding:11px 6px; }
+  .wp div { flex:1 0 100%; color: var(--secondary-text-color); }
+  .wp { grid-column: 1 / -1; padding:4px 0; }
+  a.btn { text-decoration:none; box-sizing:border-box; }
   .toast { position:fixed; left:50%; bottom:24px; transform:translateX(-50%); background:#323232; color:#fff; padding:10px 16px; border-radius:10px; font-size:14px; z-index:10; }
   `;
 
@@ -103,6 +119,12 @@
       r.querySelector('[data-act="check"]').addEventListener("click", () =>
         this._call("grocery_saver", "refresh_watch", {}).then(() => {}, (er) => this._toast(er.message)) && this._toast("Checking prices…"));
       r.querySelector(".list").addEventListener("click", (e) => this._click(e));
+      r.querySelector(".list").addEventListener("submit", (e) => {
+        e.preventDefault();
+        const price = readPrice(e.target.querySelector("input").value);
+        if (price == null) { this._toast("Type a price, like 3.40"); return; }
+        this._savePrice(e.target.dataset.item, price);
+      });
       this._built = true;
     }
 
@@ -137,7 +159,13 @@
         list.innerHTML = `<div class="muted">${this._rows.length ? "Nothing matches “" + esc(q) + "”." : "Nothing on your watch list yet. Add things you buy often above."}</div>`;
         return;
       }
+      // Don't lose a half-typed price when the list refreshes.
+      const old = list.querySelector(".wp input");
+      const keep = old && old.closest(".it").dataset.uid === this._open ? old.value : "";
+      const focused = old && this.shadowRoot.activeElement === old;
       list.innerHTML = rows.map((x) => this._row(x)).join("");
+      const box = list.querySelector(".wp input");
+      if (box) { box.value = keep; if (focused) box.focus(); }
     }
 
     _row(x) {
@@ -164,12 +192,23 @@
           <button class="btn" data-a="add2" data-uid="${esc(x.uid)}"><ha-icon icon="mdi:numeric-2-box-outline"></ha-icon>Add 2</button>
           <button class="btn" data-a="pick" data-uid="${esc(x.uid)}"><ha-icon icon="mdi:swap-horizontal"></ha-icon>Pick product</button>
           <button class="btn" data-a="hist" data-uid="${esc(x.uid)}"><ha-icon icon="mdi:chart-line"></ha-icon>Price history</button>
+          ${this._woolies() ? `<a class="btn" href="${BROWSE}${encodeURIComponent(x.item)}" target="_blank" rel="noopener noreferrer"><ha-icon icon="mdi:open-in-new"></ha-icon>Woolworths</a>` : ""}
           <button class="btn" data-a="stop" data-uid="${esc(x.uid)}" style="${confirm ? "background:#c92a2a;border-color:#c92a2a;color:#fff" : ""}"><ha-icon icon="mdi:eye-off-outline"></ha-icon>${confirm ? "Tap again to stop" : "Stop watching"}</button>
-        </div>` : "";
+        </div>${this._woolies() ? priceForm(x.item, x.saved) : ""}` : "";
       return `<div class="it ${x.saving ? "deal" : ""}" data-uid="${esc(x.uid)}">${img}
         <div><div class="t">${esc(x.item)}</div><div class="m">${m}</div></div>
         <div class="p"><div class="v">${money(x.price)}</div><div class="o">${others}</div></div>
         <button class="more" data-a="more" data-uid="${esc(x.uid)}" aria-label="More"><ha-icon icon="mdi:dots-vertical"></ha-icon></button>${acts}</div>`;
+    }
+
+    _woolies() { return !!this._hass.states["sensor.grocery_saver_woolworths_total"]; }
+
+    async _savePrice(item, price) {
+      try {
+        await this._hass.connection.sendMessagePromise({ type: "grocery_saver/price/save", item, price });
+        this._toast(price == null ? "Forgot that price" : "Saved " + money(price) + " for " + item);
+        this._open = null; this._renderList();
+      } catch (e) { this._toast(e.message || "Couldn't save that price"); }
     }
 
     _find(uid) { return this._rows.find((x) => x.uid === uid); }
@@ -183,6 +222,12 @@
     }
 
     async _click(e) {
+      if (e.target.closest("a")) return; // let the link open
+      const form = e.target.closest(".wp");
+      if (form) {
+        if (e.target.closest("[data-forget]")) this._savePrice(form.dataset.item, null);
+        return;
+      }
       const btn = e.target.closest("[data-a]");
       const rowEl = e.target.closest(".it");
       if (!rowEl) return;
