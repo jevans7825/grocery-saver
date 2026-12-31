@@ -117,8 +117,18 @@ async def ws_history_get(hass, connection, msg) -> None:
     await _run(connection, msg, _go())
 
 
+@websocket_api.websocket_command({vol.Required("type"): "grocery_saver/price/save", vol.Required("item"): str,
+                                  vol.Required("price"): vol.Any(None, vol.Coerce(float))})
+@websocket_api.async_response
+async def ws_save_price(hass, connection, msg) -> None:
+    async def _go():
+        await _coord(hass).async_save_price(msg["item"], msg["price"])
+        return {"ok": True}
+    await _run(connection, msg, _go())
+
+
 def async_setup_shop_commands(hass: HomeAssistant) -> None:
-    for cmd in (ws_view, ws_tick, ws_clear, ws_add, ws_subscribe, ws_history_items, ws_history_get):
+    for cmd in (ws_view, ws_tick, ws_clear, ws_add, ws_subscribe, ws_history_items, ws_history_get, ws_save_price):
         websocket_api.async_register_command(hass, cmd)
 
 

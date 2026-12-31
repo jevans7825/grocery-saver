@@ -16,6 +16,10 @@ DEFAULT_IGA_STORE = "21776"
 DEFAULT_CACHE_HOURS = 12
 DEFAULT_UPDATE_MINUTES = 60
 
+# Woolworths' temporary browse-only site. Only ever opened by a person tapping a
+# link: its terms don't allow automated access, so nothing here may fetch it.
+WOOLWORTHS_BROWSE_SEARCH = "https://browse.woolworths.com.au/search?q="
+
 STORAGE_VERSION = 1
 SERVICE_REFRESH = "refresh"
 SERVICE_SEARCH = "search"
